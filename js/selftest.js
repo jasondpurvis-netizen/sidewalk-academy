@@ -21,7 +21,7 @@
   function routes(){
     const R = [
       ['today',{}], ['home',{}], ['team',{}], ['community',{}], ['brain',{}],
-      ['logbook',{}], ['lists',{}], ['rm',{}], ['recovery',{}], ['catering',{}],
+      ['logbook',{}], ['lists',{}], ['rm',{}], ['recovery',{}], ['catering',{}], ['prep',{}],
       ['recipes',{}], ['resources',{}], ['downloads',{}], ['onboarding',{}],
       ['calendar',{}], ['checklists',{}], ['setup',{}], ['settings',{}],
       ['ownership',{}], ['journal',{}], ['summary',{}], ['feedback',{}],
