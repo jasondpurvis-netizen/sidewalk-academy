@@ -1475,7 +1475,9 @@ window.poolDeny=async function(id){ const p=(window._pool||{})[id]; if(!p)return
 async function schTimeoff(v){
   const isAdmin=state.profile&&state.profile.role==='admin'; const mgr=myRank()>=3||hasGrant('schedule'); const me=myRosterName()||state.profile.name; // approving time off is a manager job, not owner-only
   const r=await sb.from('time_off').select('*').order('start_date',{ascending:true});
-  const rows=r.data||[]; const todayIso=isoDate(new Date());
+  /* A team member's screen listed everybody's requests with the reason written out.
+     Only the people who approve time off see the whole list; everyone else sees their own. */
+  const rows=(r.data||[]).filter(t=>mgr||t.user_id===state.user.id||(t.person_name&&t.person_name===me)); const todayIso=isoDate(new Date());
   const wkEnd=isoDate((()=>{const d=new Date();d.setDate(d.getDate()+7);return d;})());
   const pending=rows.filter(t=>t.status==='pending');
   const upcoming=rows.filter(t=>t.status==='approved'&&(t.end_date||t.start_date)>=todayIso);
