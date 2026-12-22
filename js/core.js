@@ -2,12 +2,12 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-21-1';
+const BUILD = '2026-12-22-1';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
-const __RECOVERY_HASH = (typeof location!=='undefined' && location.hash) ? location.hash : '';
-const __RECOVERY_SEARCH = (typeof location!=='undefined' && location.search) ? location.search : '';
+let __RECOVERY_HASH = (typeof location!=='undefined' && location.hash) ? location.hash : '';
+let __RECOVERY_SEARCH = (typeof location!=='undefined' && location.search) ? location.search : '';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { detectSessionInUrl: false, flowType: 'implicit', persistSession: true, autoRefreshToken: true } });
 
 /* ---------- Make sure the app is not running last week's code ----------
@@ -64,7 +64,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { de
     return _f.apply(this, args).then(function(res){
       try{
         if(url.indexOf(SUPABASE_URL + '/rest/') === 0 || url.indexOf(SUPABASE_URL + '/storage/') === 0){
-          if(res.status === 401 || res.status === 403) window._readFailBanner('auth');
+          if(res.status === 401) window._readFailBanner('auth');
           else if(res.status >= 500) window._readFailBanner('server');
         }
       }catch(e){}
@@ -450,10 +450,10 @@ async function loadAll(){
   state.responses = {}; (rr.data||[]).forEach(r=>{ state.responses[r.lesson_id]=r.text; });
   state.glossary = rg.data||[];
   state.assignments = ra.data||[];
-  try{ state.trackAssign={}; (rta.data||[]).forEach(x=>{ let d={};try{d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{});}catch(e){} state.trackAssign[x.title]=d; }); }catch(e){ state.trackAssign={}; }
+  try{ state.trackAssign={}; (rta.data||[]).forEach(x=>{ let d={};try{d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{});}catch(e){} state.trackAssign[x.title]=Array.isArray(d)?d:((d&&d.names)||[]); }); }catch(e){ state.trackAssign={}; }
   /* The unread badge is not worth holding the app closed for. Let it arrive late and
      repaint the nav when it does. */
-  loadCommunityUnread().then(function(){ try{ if(state.user) renderApp(); }catch(e){} }).catch(function(){ window._communityUnread=0; });
+  loadCommunityUnread().then(function(){ try{ if(!state.user) return; const ae=document.activeElement; const typing=ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName); if(!typing && !window._dirty && state._booted && document.querySelector('.side')) renderApp(); }catch(e){} }).catch(function(){ window._communityUnread=0; });
 }
 // Count community posts this person hasn't read, across the channels they can see. Feeds the nav badge
 // so a new message is visible the moment they open the app, instead of only inside Community.
@@ -481,19 +481,26 @@ function communityDigestCard(){
   return `<div class="card" style="padding:11px 15px;margin-bottom:14px;display:flex;align-items:center;gap:11px;cursor:pointer" onclick="go('community')"><div style="width:32px;height:32px;border-radius:8px;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-messages" style="font-size:18px"></i></div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">${tot} new in Community</div><div class="faint" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${parts}</div></div><i class="ti ti-chevron-right" style="color:var(--muted);flex-shrink:0"></i></div>`;
 }
 async function saveResponse(lid, text){
-  state.responses[lid]=text;
-  await sb.from("responses").upsert({ user_id:state.user.id, lesson_id:lid, text, updated_at:new Date().toISOString() });
+  let r; try{ r=await sb.from("responses").upsert({ user_id:state.user.id, lesson_id:lid, text, updated_at:new Date().toISOString() }); }catch(e){ r={error:e}; }
+  if(r&&r.error) return false;
+  state.responses[lid]=text; return true;
 }
 window.saveJournal = async function(lid){
   const ta=document.getElementById('jr'); if(!ta) return;
-  await saveResponse(lid, ta.value);
-  const m=document.getElementById('jrmsg'); if(m){ m.textContent='Saved ✓'; setTimeout(()=>{ if(m) m.textContent=''; }, 2500); }
+  const _ok=await saveResponse(lid, ta.value);
+  const m=document.getElementById('jrmsg'); if(_ok===false){ if(m){ m.textContent='Not saved — check your connection and try again.'; } return; } if(m){ m.textContent='Saved ✓'; setTimeout(()=>{ if(m) m.textContent=''; }, 2500); }
 };
 async function ensureProfile(){
-  const { data } = await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle();
+  /* A dropped connection here used to look like "this person has no profile", and an
+     existing member of staff was shown the set-up-a-restaurant screen. A failed read is
+     a failed read: say so and let them try again. */
+  let data=null, error=null;
+  for(let i=0;i<2 && !data;i++){ try{ const r=await sb.from("profiles").select("*").eq("id", state.user.id).maybeSingle(); data=r.data; error=r.error; }catch(e){ error=e; } if(!error) break; await new Promise(function(x){ setTimeout(x,900); }); }
   if(data){ state.profile=data; return; }
+  if(error){ state.profile=null; window._profileLoadFailed=true; return; }
   const name = (window._pendingName||'').trim() || state.user.email.split("@")[0];
-  await sb.from("profiles").insert({ id:state.user.id, name, role:"team", title:"Team member" });
+  const ins=await sb.from("profiles").insert({ id:state.user.id, name, role:"team", title:"Team member" });
+  if(ins&&ins.error){ state.profile=null; window._profileLoadFailed=true; return; }
   state.profile = { id:state.user.id, name, role:"team", title:"Team member" };
 }
 function trackLessons(tid){ return state.lessons[tid]||[]; }
@@ -502,9 +509,12 @@ function isDone(lid){ return state.progress.has(lid); }
 function trackPct(tid){ const ls=trackLessons(tid); const d=ls.filter(l=>isDone(l.id)).length; return ls.length?Math.round(d/ls.length*100):0; }
 function trackDone(tid){ const ls=trackLessons(tid); return ls.length>0 && ls.every(l=>isDone(l.id)); }
 async function markDone(tid,lid){
+  if(window._mdBusy) return; window._mdBusy=true;
+  let _r; try{ _r=await sb.from("progress").upsert({ user_id:state.user.id, lesson_id:lid, at:new Date().toISOString() }); }catch(e){ _r={error:e}; } window._mdBusy=false;
+  /* The confetti used to go off before the save, and whether or not it worked. */
+  if(_r&&_r.error){ alert('That did not save, so the lesson is not marked complete yet. Check your connection and tap it again.'); return; }
   state.progress.add(lid);
-  await sb.from("progress").upsert({ user_id:state.user.id, lesson_id:lid, at:new Date().toISOString() });
-  const t=state.tracks.find(x=>x.id===tid);
+  const t=state.tracks.find(x=>x.id===tid)||{cert:'',name:''};
   if(trackDone(tid)) celebrate(`${t.cert} certified!`, `${state.profile.name} finished ${t.name}.`, true, '🏆');
   else celebrate('Lesson complete','',false,'✓');
   vLesson(document.getElementById('view'));
@@ -513,12 +523,17 @@ async function markDone(tid,lid){
 async function undo(lid){ state.progress.delete(lid); await sb.from("progress").delete().eq("user_id",state.user.id).eq("lesson_id",lid); render(); }
 
 /* ---------- nav ---------- */
+/* A name inside a single-quoted onclick. JSON.stringify alone left the apostrophe in
+   O'Brien free to end the attribute, and every button for that person went dead. */
+function _jq(v){ return JSON.stringify(v==null?'':v).replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/</g,'&lt;'); }
 function go(page,ctx){ if(window._dirty){ if(!confirm('You have unsaved changes'+(window._dirty.label?' in '+window._dirty.label:'')+'.\n\nLeave without saving?')) return; window.clearDirty(); } try{const _n=document.querySelector('.side .nav'),_s=document.querySelector('.side'); window._navScroll=(_n&&_n.scrollTop)||0; window._sideScroll=(_s&&_s.scrollTop)||0;}catch(e){} state.page=page; state.ctx=ctx||{}; try{ history.pushState({p:page,c:state.ctx},''); localStorage.setItem('sw_nav',JSON.stringify({p:page,c:state.ctx})); }catch(e){} scrollTo(0,0); render(); }
 
 
 
 window.addEventListener('popstate',function(e){ if(!state.user) return; if(e.state&&e.state.p){ state.page=e.state.p; state.ctx=e.state.c||{}; } else { state.page='home'; state.ctx={}; } scrollTo(0,0); render(); });
-async function signOut(){ await sb.auth.signOut(); state.user=null; state.profile=null; render(); }
+/* Signing out used to leave the last person's page, preview mode and loaded data in the
+   tab for whoever signed in next on a shared tablet. Start clean. */
+async function signOut(){ try{ const r=await sb.auth.signOut(); if(r&&r.error) await sb.auth.signOut({scope:'local'}); }catch(e){ try{ await sb.auth.signOut({scope:'local'}); }catch(_){} } try{ localStorage.removeItem('sw_nav'); localStorage.removeItem('sched_wk'); }catch(e){} state.user=null; state.profile=null; try{ location.replace(location.pathname); }catch(e){ render(); } }
 
 /* ---------- render ---------- */
 function render(){ state.user ? renderApp() : renderAuth(); }
@@ -583,7 +598,7 @@ window.doSetPassword=async function(){
     if(error){ amsg(error.message,"err"); restore(); return; }
     // Password changed. Clear the recovery session and drop straight to the sign-in screen
     // (don't rely on boot()/session state — on iOS the recovery session doesn't persist and the screen would hang).
-    state.recovery=false; state.user=null;
+    state.recovery=false; state.user=null; __RECOVERY_HASH=''; __RECOVERY_SEARCH='';
     try{ history.replaceState(null,'',location.pathname); }catch(e){}
     try{ await sb.auth.signOut({ scope:'local' }); }catch(e){}
     state.authMode='in'; render();
@@ -591,9 +606,12 @@ window.doSetPassword=async function(){
   }catch(e){ amsg((e&&e.message)||String(e),"err"); restore(); }
 };
 function renderNewRestaurant(){
-  root.innerHTML = `<div class="auth"><div class="box"><div class="logo">🏪</div><h1>Welcome</h1><p class="sub">Are you setting up a restaurant, or joining one that already exists?</p><div id="nrmsg"></div><div style="border:1px solid var(--line2);border-radius:12px;padding:16px;margin-bottom:14px;text-align:left"><div style="font-weight:800;font-size:15.5px">Set up my restaurant</div><div class="muted" style="font-size:12.5px;margin:3px 0 12px;line-height:1.5">For the owner or manager. This creates your restaurant and its academy.</div><label>Restaurant name</label><input id="nrName" type="text" placeholder="e.g. Main Street Diner" autocomplete="organization"/><button class="btn pri full" id="nrGo" style="margin-top:8px">Create my restaurant</button></div><div style="text-align:center;font-size:12.5px;color:var(--muted);margin:2px 0 14px;font-weight:800;letter-spacing:.05em">— OR —</div><div style="border:1px solid var(--line2);border-radius:12px;padding:16px;text-align:left"><div style="font-weight:800;font-size:15.5px">Join my team</div><div class="muted" style="font-size:12.5px;margin:3px 0 12px;line-height:1.5">For team members. Enter the join code your manager gave you.</div><label>Join code</label><input id="nrJoin" type="text" placeholder="Ask your manager for it" autocomplete="off"/><button class="btn" id="nrJoinGo" style="margin-top:8px">Join my team</button></div><div class="toggle" style="margin-top:16px"><b id="nrOut">Sign out</b></div></div></div>`;
-  const i=document.getElementById('nrName'); if(i){ i.focus(); i.onkeydown=function(e){ if(e.key==='Enter') createRestaurant(); }; }
-  const j=document.getElementById('nrJoin'); if(j){ j.onkeydown=function(e){ if(e.key==='Enter') joinRestaurant(); }; }
+  /* Joining comes first: almost everybody who lands here is staff, and the old order put
+     "create a restaurant" under the cursor with Enter wired to it. */
+  const _pre=esc(state._joinPrefill||'');
+  root.innerHTML = `<div class="auth"><div class="box"><div class="logo">🏪</div><h1>Welcome</h1><p class="sub">Joining your team, or setting up a new restaurant?</p><div id="nrmsg"></div><div style="border:1px solid var(--line2);border-radius:12px;padding:16px;margin-bottom:14px;text-align:left"><div style="font-weight:800;font-size:15.5px">Join my team</div><div class="muted" style="font-size:12.5px;margin:3px 0 12px;line-height:1.5">For team members. Enter the join code your manager gave you.</div><label>Join code</label><input id="nrJoin" type="text" value="${_pre}" placeholder="Ask your manager for it" autocomplete="off" autocapitalize="characters"/><button class="btn pri full" id="nrJoinGo" style="margin-top:8px">Join my team</button></div><div style="text-align:center;font-size:12.5px;color:var(--muted);margin:2px 0 14px;font-weight:800;letter-spacing:.05em">— OR —</div><div style="border:1px solid var(--line2);border-radius:12px;padding:16px;text-align:left"><div style="font-weight:800;font-size:15.5px">Set up a new restaurant</div><div class="muted" style="font-size:12.5px;margin:3px 0 12px;line-height:1.5">Owners only. This creates a brand-new, empty restaurant.</div><label>Restaurant name</label><input id="nrName" type="text" placeholder="e.g. Main Street Diner" autocomplete="organization"/><button class="btn" id="nrGo" style="margin-top:8px">Create my restaurant</button></div><div class="toggle" style="margin-top:16px"><b id="nrOut">Sign out</b></div></div></div>`;
+  const j=document.getElementById('nrJoin'); if(j){ j.focus(); j.onkeydown=function(e){ if(e.key==='Enter') joinRestaurant(); }; }
+  if(window._joinFailMsg){ const m=document.getElementById('nrmsg'); if(m) m.innerHTML='<div class="msg err">'+esc(window._joinFailMsg)+'</div>'; window._joinFailMsg=null; }
   document.getElementById('nrGo').onclick=createRestaurant;
   document.getElementById('nrJoinGo').onclick=joinRestaurant;
   document.getElementById('nrOut').onclick=signOut;
@@ -601,13 +619,14 @@ function renderNewRestaurant(){
 window.createRestaurant=async function(){
   const el=document.getElementById('nrName'); const name=(el&&el.value||'').trim(); const msg=document.getElementById('nrmsg');
   if(!name){ if(msg) msg.innerHTML='<div class="msg err">Give your restaurant a name.</div>'; return; }
-  const btn=document.getElementById('nrGo'); if(btn){ btn.textContent='Creating…'; btn.disabled=true; }
-  try{ const r = await sb.rpc('new_restaurant',{ p_name:name }); if(r&&r.error){ if(msg) msg.innerHTML='<div class="msg err">'+esc(r.error.message)+'</div>'; if(btn){ btn.textContent='Create my academy'; btn.disabled=false; } return; } window._pendingName=null; state.profile=null; try{ localStorage.setItem('sw_nav', JSON.stringify({p:'setup',c:{}})); }catch(_){} await boot(); }catch(e){ if(msg) msg.innerHTML='<div class="msg err">'+esc(e.message)+'</div>'; if(btn){ btn.textContent='Create my academy'; btn.disabled=false; } }
+  if(!confirm('Create a brand-new restaurant called "'+name+'"?\n\nOnly do this if you are the owner. If you work here, tap Cancel and use the join code instead.')) return;
+  const btn=document.getElementById('nrGo'); if(btn&&btn.disabled) return; if(btn){ btn.textContent='Creating…'; btn.disabled=true; }
+  try{ const r = await sb.rpc('new_restaurant',{ p_name:name }); if(r&&r.error){ if(msg) msg.innerHTML='<div class="msg err">'+esc(r.error.message)+'</div>'; if(btn){ btn.textContent='Create my restaurant'; btn.disabled=false; } return; } window._pendingName=null; state.profile=null; try{ localStorage.setItem('sw_nav', JSON.stringify({p:'setup',c:{}})); }catch(_){} await boot(); }catch(e){ if(msg) msg.innerHTML='<div class="msg err">'+esc(e.message)+'</div>'; if(btn){ btn.textContent='Create my restaurant'; btn.disabled=false; } }
 };
 window.joinRestaurant=async function(){
   const el=document.getElementById('nrJoin'); const code=(el&&el.value||'').trim(); const msg=document.getElementById('nrmsg');
   if(!code){ if(msg) msg.innerHTML='<div class="msg err">Enter your team’s join code.</div>'; return; }
-  const btn=document.getElementById('nrJoinGo'); if(btn){ btn.textContent='Joining…'; btn.disabled=true; }
+  const btn=document.getElementById('nrJoinGo'); if(btn&&btn.disabled) return; if(btn){ btn.textContent='Joining…'; btn.disabled=true; }
   try{ const r = await sb.rpc('join_restaurant',{ p_code:code }); if(r&&r.error){ if(msg) msg.innerHTML='<div class="msg err">'+esc(r.error.message)+'</div>'; if(btn){ btn.textContent='Join my team'; btn.disabled=false; } return; } window._pendingJoin=null; state.profile=null; try{ localStorage.setItem('sw_nav', JSON.stringify({p:'home',c:{}})); }catch(_){} await boot(); }catch(e){ if(msg) msg.innerHTML='<div class="msg err">'+esc(e.message)+'</div>'; if(btn){ btn.textContent='Join my team'; btn.disabled=false; } }
 };
 function amsg(t,cls){ document.getElementById("amsg").innerHTML=`<div class="msg ${cls}">${esc(t)}</div>`; }
@@ -671,7 +690,7 @@ function myRosterName(){
   if(lk==='__none__') return p.name||'';  // they said they're not on the roster; stop asking
   return rosterKeyFor(p.name||'')||(p.name||'');
 }
-function myRank(){ if(state.previewLIT) return state.previewRank||1; if(state.profile&&state.profile.role==='admin') return 5; const pos=(window._posMap&&window._posMap[myRosterName()])||''; if(pos==='Owner')return 5; if(pos==='GM'||pos==='General Manager')return 4; if(pos==='Manager')return 3; if(pos==='Supervisor')return 2; return 1; }
+function myRank(){ if(state.previewLIT) return state.previewRank||1; if(state.profile&&state.profile.role==='admin') return 5; const pos=(window._posMap&&window._posMap[myRosterName()])||''; if(pos==='Owner')return 5; if(pos==='GM'||pos==='General Manager')return 4; if(pos==='Manager'||pos==='Asst. Manager'||pos==='Assistant Manager')return 3; if(pos==='Supervisor')return 2; return 1; }
 function permOf(page){ const o=state.perms&&state.perms[page]; return (o&&+o)||PERM_DEFAULT[page]||1; }
 // Per-person "extra access" — lets a specific person (e.g. a scheduler who's still a team member) into an area beyond their role. Ignored while previewing as a Leader in Training.
 function hasGrant(page){ if(state.previewLIT)return false; const nm=myRosterName(); const g=nm&&state.grants&&state.grants[nm]; return !!(g&&g.indexOf(page)>=0); }
@@ -896,7 +915,9 @@ function renderApp(){
     try{ console.error('view failed:', state.page, err); }catch(e){}
   };
   try{
-    const _r = _view(v);
+    const _pg=state.page;
+    const _locked=(_pg!=='schedule' && _pg!=='home' && _pg!=='whiteboard' && (PERM_DEFAULT[_pg]!=null || (state.perms&&state.perms[_pg]!=null)) && !canSee(_pg));
+    const _r = _locked ? (state.page='home', vHome(v)) : _view(v);
     if(_r && typeof _r.then==='function') _r.catch(_failed);
   }catch(err){ _failed(err); }
 }
@@ -1632,7 +1653,7 @@ function smartResume(){
 }
 function vHome(v){
   const name=state.profile?state.profile.name:"";
-  const _first=((name||'').split(/\s+/)[0]||name); setTitle(`Welcome back, ${_first.charAt(0).toUpperCase()+_first.slice(1)}`, "Your training");
+  const _first=String(name||'').split(/\s+/)[0]||''; setTitle(`Welcome back, ${_first.charAt(0).toUpperCase()+_first.slice(1)}`, "Your training");
   const rz=smartResume();
   const cta = rz ? `<button class="phero-cta" onclick="go('lesson',{tid:'${rz.t.id}',lid:'${rz.l.id}'})"><span class="pd">&#9654;</span> ${rz.verb} — ${esc(rz.l.title)}</button>` : '';
   let h = heroBanner('The Academy', 'Learn it.<br>Lead it. <span class="hl">Own it.</span>', 'Everything your team needs to grow — from leading people to running every station — in one place, at their own pace.', cta);

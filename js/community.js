@@ -26,8 +26,8 @@ window.icRun=async function(){ const d=window._icData; if(!d||!d.msgs)return; co
   let made=0,failed=0; const CH=200; const btn=document.querySelector('#icm .btn.pri'); if(btn){ btn.style.pointerEvents='none'; btn.style.opacity='.75'; }
   for(let i=0;i<rows.length;i+=CH){ const batch=rows.slice(i,i+CH); let r=await sb.from('posts').insert(batch); if(r&&r.error&&keepDates){ const b2=batch.map(x=>{ const y=Object.assign({},x); delete y.created_at; return y; }); r=await sb.from('posts').insert(b2); } if(r&&r.error){ failed+=batch.length; } else { made+=batch.length; } if(btn){ btn.innerHTML=`<i class="ti ti-loader"></i> Importing… ${Math.min(i+CH,rows.length).toLocaleString()}/${rows.length.toLocaleString()}`; } }
   window._icBusy=false; window._icData={ step:'done', made, failed, chanId, chanLabel }; state.community=null; renderImport(); };
-window.comSearch=function(q){ state.ctx.q=q; state.ctx.media=false; vCommunity(document.getElementById('view')); setTimeout(()=>{const i=document.getElementById('comq'); if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},0); };
-window.comMedia=function(on){ state.ctx.media=on; state.ctx.q=''; vCommunity(document.getElementById('view')); };
+window.comSearch=function(q){ state.ctx.q=q; state.ctx.media=false; window._comRedraw(); setTimeout(()=>{const i=document.getElementById('comq'); if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},0); };
+window.comMedia=function(on){ state.ctx.media=on; state.ctx.q=''; window._comRedraw(); };
 const REACT_EMOJIS=['❤️','👍','🎉','😂','👏','🔥'];
 function reactionBar(p){
   const rs=(state.community.reactions||[]).filter(r=>r.post_id===p.id);
@@ -44,25 +44,56 @@ window.pinPost=async function(pid){
     detail:JSON.stringify({by:(state.profile&&state.profile.name)||'',at:new Date().toISOString()}),
     created_by:state.user.id});
   if(r&&r.error){ alert('Could not pin that: '+r.error.message); return; }
-  state.community=null; go('community', state.ctx);
+  state.community=null; await window._comRedraw();
 };
 window.unpinPost=async function(pid){
   const r=await sb.from('day_items').delete().eq('kind','pin').eq('title',String(pid));
   if(r&&r.error){ alert('Could not unpin that: '+r.error.message); return; }
-  state.community=null; go('community', state.ctx);
+  state.community=null; await window._comRedraw();
 };
-window.react=async function(pid,emoji){ const mine=state.user.id; const arr=state.community.reactions||(state.community.reactions=[]); const idx=arr.findIndex(r=>r.post_id===pid&&r.user_id===mine&&r.emoji===emoji); if(idx>=0){ arr.splice(idx,1); sb.from('reactions').delete().eq('post_id',pid).eq('user_id',mine).eq('emoji',emoji).then(()=>{}); } else { arr.push({post_id:pid,user_id:mine,emoji}); sb.from('reactions').insert({post_id:pid,user_id:mine,emoji}).then(()=>{}); } vCommunity(document.getElementById('view')); };
+window.react=async function(pid,emoji){ const mine=state.user.id; const arr=state.community.reactions||(state.community.reactions=[]); const idx=arr.findIndex(r=>r.post_id===pid&&r.user_id===mine&&r.emoji===emoji); if(idx>=0){ arr.splice(idx,1); sb.from('reactions').delete().eq('post_id',pid).eq('user_id',mine).eq('emoji',emoji).then(()=>{}); } else { arr.push({post_id:pid,user_id:mine,emoji}); sb.from('reactions').insert({post_id:pid,user_id:mine,emoji}).then(()=>{}); } window._comRedraw(); };
 window.editPost=function(pid){ const p=(state.community.posts||[]).find(x=>x.id===pid); if(!p)return; const m=document.createElement('div'); m.id='epm'; m.style.cssText='position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:9999;display:flex;align-items:flex-end;justify-content:center'; m.onclick=e=>{if(e.target===m)m.remove();}; m.innerHTML=`<div style="background:var(--card);width:100%;max-width:480px;border-radius:12px 16px 0 0;padding:20px 20px 26px"><div style="font-weight:700;font-size:15.5px;margin-bottom:10px">Edit post <span class="faint" style="font-weight:400;font-size:12.5px">— Enter to save, Shift+Enter for a new line</span></div><textarea id="epbody" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();savePostEdit(${pid});}" style="width:100%;min-height:120px">${esc(p.body||'')}</textarea><div class="row" style="gap:8px;margin-top:14px"><button class="btn" style="width:auto;margin-left:auto" onclick="document.getElementById('epm').remove()">Cancel</button><button class="btn pri" style="width:auto" onclick="savePostEdit(${pid})">Save</button></div></div>`; document.body.appendChild(m); setTimeout(()=>{const t=document.getElementById('epbody'); if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},0); };
-window.savePostEdit=async function(pid){ const body=((document.getElementById('epbody')||{}).value||'').trim(); if(!body)return; const r=await sb.from('posts').update({body}).eq('id',pid); const m=document.getElementById('epm'); if(m)m.remove(); if(r&&r.error){ alert('Could not save: '+r.error.message); return; } const p=(state.community.posts||[]).find(x=>x.id===pid); if(p)p.body=body; vCommunity(document.getElementById('view')); };
+window.savePostEdit=async function(pid){ const body=((document.getElementById('epbody')||{}).value||'').trim(); if(!body)return; const r=await sb.from('posts').update({body}).eq('id',pid); if(r&&r.error){ alert('Could not save: '+r.error.message); return; } const m=document.getElementById('epm'); if(m)m.remove(); const p=(state.community.posts||[]).find(x=>x.id===pid); if(p)p.body=body; window._comRedraw(); };
 window.delPostC=async function(pid){ if(!confirm('Delete this post? This can’t be undone.'))return; await sb.from('comments').delete().eq('post_id',pid); await sb.from('reactions').delete().eq('post_id',pid); await sb.from('posts').delete().eq('id',pid); state.community=null; go('community',{ch:state.ctx.ch||'announcements'}); };
 window.editComment=function(cid){ const c=(state.community.comments||[]).find(x=>x.id===cid); if(!c)return; const m=document.createElement('div'); m.id='ecm'; m.style.cssText='position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:9999;display:flex;align-items:flex-end;justify-content:center'; m.onclick=e=>{if(e.target===m)m.remove();}; m.innerHTML=`<div style="background:var(--card);width:100%;max-width:480px;border-radius:12px 16px 0 0;padding:20px 20px 26px"><div style="font-weight:700;font-size:15.5px;margin-bottom:10px">Edit reply <span class="faint" style="font-weight:400;font-size:12.5px">— Enter to save, Shift+Enter for a new line</span></div><textarea id="ecbody" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();saveCommentEdit(${cid});}" style="width:100%;min-height:90px">${esc(c.body||'')}</textarea><div class="row" style="gap:8px;margin-top:14px"><button class="btn" style="width:auto;margin-left:auto" onclick="document.getElementById('ecm').remove()">Cancel</button><button class="btn pri" style="width:auto" onclick="saveCommentEdit(${cid})">Save</button></div></div>`; document.body.appendChild(m); setTimeout(()=>{const t=document.getElementById('ecbody'); if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length);}},0); };
-window.saveCommentEdit=async function(cid){ const body=((document.getElementById('ecbody')||{}).value||'').trim(); if(!body)return; const r=await sb.from('comments').update({body}).eq('id',cid); const m=document.getElementById('ecm'); if(m)m.remove(); if(r&&r.error){ alert('Could not save this reply — editing replies needs a quick database permission enabled (see the note I gave you).'); return; } const c=(state.community.comments||[]).find(x=>x.id===cid); if(c)c.body=body; vCommunity(document.getElementById('view')); };
-window.delComment=async function(cid){ if(!confirm('Delete this reply?'))return; await sb.from('comments').delete().eq('id',cid); const arr=state.community.comments||[]; const i=arr.findIndex(x=>x.id===cid); if(i>=0)arr.splice(i,1); vCommunity(document.getElementById('view')); };
+window.saveCommentEdit=async function(cid){ const body=((document.getElementById('ecbody')||{}).value||'').trim(); if(!body)return; const r=await sb.from('comments').update({body}).eq('id',cid); if(r&&r.error){ alert('Could not save this reply: '+r.error.message); return; } const m=document.getElementById('ecm'); if(m)m.remove(); const c=(state.community.comments||[]).find(x=>x.id===cid); if(c)c.body=body; window._comRedraw(); };
+window.delComment=async function(cid){ if(!confirm('Delete this reply?'))return; const _dr=await sb.from('comments').delete().eq('id',cid); if(_dr&&_dr.error){ alert('Could not delete that reply: '+_dr.error.message); return; } const arr=state.community.comments||[]; const i=arr.findIndex(x=>x.id===cid); if(i>=0)arr.splice(i,1); window._comRedraw(); };
+/* ---------- Redraw without losing what somebody is typing ----------
+   Every reaction, reply, vote and pin rebuilt the whole page: a half-typed announcement
+   vanished because somebody tapped a thumbs-up underneath it, and the screen jumped back
+   to the top. One door for every redraw that is not a navigation: it carries the typed
+   text, the attachment and the scroll position across. */
+window._comRedraw=async function(){
+  const v=document.getElementById('view'); if(!v || state.page!=='community') return;
+  const keep={}; const np=document.getElementById('np'); if(np) keep.np=np.value;
+  v.querySelectorAll('input[id^="rc"]').forEach(function(e){ if(e.value) keep[e.id]=e.value; });
+  const ae=document.activeElement; const fid=ae&&ae.id&&(ae.id==='np'||/^rc/.test(ae.id))?ae.id:null;
+  const y=window.scrollY;
+  window._comKeep=true;
+  try{ await vCommunity(v); } finally { window._comKeep=false; }
+  Object.keys(keep).forEach(function(id){ const e=document.getElementById(id); if(e && !e.value) e.value=keep[id]; });
+  try{ if(window._rec) _voiceUI(); else if(window._npmedia) _mediaPreview(window._npmedia); }catch(e){}
+  if(fid){ const e=document.getElementById(fid); if(e){ try{ e.focus({preventScroll:true}); }catch(_){} } }
+  try{ window.scrollTo(0,y); }catch(e){}
+};
+function _mediaPreview(f){
+  if((f.type||'').indexOf('audio')===0){ _voicePreview(f,0); return; }
+  const url=URL.createObjectURL(f); const isVid=(f.type||'').startsWith('video'); const pv=document.getElementById('npprev');
+  if(pv) pv.innerHTML=(isVid?`<video src="${url}" style="max-width:100%;max-height:240px;border-radius:12px" controls></video>`:`<img src="${url}" style="max-width:100%;max-height:240px;border-radius:12px;display:block"/>`)+`<div class="row" style="margin-top:5px;gap:8px"><span class="faint" style="font-size:12.5px">${esc(f.name)}</span><span style="color:var(--brand);cursor:pointer;font-size:12.5px;font-weight:600" onclick="clearMedia()">Remove</span></div>`;
+}
+/* Messages only ever loaded once. Somebody who left the app open saw this morning's feed
+   all day, with no badge. Coming back to the app is the moment to look again. */
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden || typeof state==='undefined' || !state.user) return;
+  const now=Date.now(); if(now-(window._comVisAt||0)<20000) return; window._comVisAt=now;
+  try{ if(state.page==='community' && state.community && !window._rec){ state.community=null; window._comRedraw(); } }catch(e){}
+  try{ if(typeof loadCommunityUnread==='function') loadCommunityUnread(); }catch(e){}
+});
 window._npmedia=null;
-window.pickMedia=function(inp){ const f=inp.files&&inp.files[0]; if(!f)return; if(f.size>60*1024*1024){ alert('That file is over 60 MB. Please pick a shorter video or a smaller photo.'); inp.value=''; return; } window._npmedia=f; const url=URL.createObjectURL(f); const isVid=f.type.startsWith('video'); const pv=document.getElementById('npprev'); if(pv) pv.innerHTML=(isVid?`<video src="${url}" style="max-width:100%;max-height:240px;border-radius:12px" controls></video>`:`<img src="${url}" style="max-width:100%;max-height:240px;border-radius:12px;display:block"/>`)+`<div class="row" style="margin-top:5px;gap:8px"><span class="faint" style="font-size:12.5px">${esc(f.name)}</span><span style="color:var(--brand);cursor:pointer;font-size:12.5px;font-weight:600" onclick="clearMedia()">Remove</span></div>`; };
+window.pickMedia=function(inp){ const f=inp.files&&inp.files[0]; if(!f)return; if(f.size>60*1024*1024){ alert('That file is over 60 MB. Please pick a shorter video or a smaller photo.'); inp.value=''; return; } window._npmedia=f; _mediaPreview(f); };
 window.clearMedia=function(){ window._npmedia=null; const p=document.getElementById('npprev'); if(p)p.innerHTML=''; const i=document.getElementById('npfile'); if(i)i.value=''; };
 async function uploadMedia(f){ if(!f)return null; const ext=(f.name.split('.').pop()||'bin').toLowerCase(); const path=state.user.id+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,7)+'.'+ext; const { error }=await sb.storage.from('media').upload(path,f,{contentType:f.type||'application/octet-stream',upsert:false}); if(error){ alert('Upload failed: '+error.message); return null; } return sb.storage.from('media').getPublicUrl(path).data.publicUrl; }
-window.postNew=async function(){ const ta=document.getElementById('np'); const body=(ta.value||'').trim(); const f=window._npmedia; if(!body && !f) return; if(!state.user||!state.user.id){ alert('You appear to be signed out — please sign in again, then post.'); return; } const btn=document.getElementById('postbtn'); if(btn){ btn.textContent=f?'Uploading…':'Posting…'; btn.disabled=true; } let media_url=null, media_type=null; if(f){ media_url=await uploadMedia(f); if(!media_url){ if(btn){btn.textContent='Post';btn.disabled=false;} return; } media_type=f.type.startsWith('video')?'video':(f.type.startsWith('audio')?'audio':'image'); } const ch=state.ctx.ch||'announcements'; const _ins={author_id:state.user.id, author_name:(state.profile&&state.profile.name)||'Someone', channel:ch, body, media_url, media_type}; const r=await sb.from('posts').insert(_ins).select('id').maybeSingle(); if(r&&r.error){ alert('Could not post: '+r.error.message); if(btn){btn.textContent='Post';btn.disabled=false;} return; } /* a poll, a must-confirm or an audience are rows about this post, so they need its id */ try{ if(r&&r.data&&r.data.id) await savePostExtras(r.data.id); }catch(e){} try{ await notifyMentions(body); }catch(e){} window._npmedia=null; state.community=null; go('community',{ch}); };
+window.postNew=async function(){ const ta=document.getElementById('np'); const body=(ta.value||'').trim(); if(window._rec){ alert('You are still recording. Tap Stop first, then Post.'); return; } const f=window._npmedia; if(!body && !f) return; if(window._npTools&&window._npTools.poll){ let _n=0; for(let i=0;i<(window._npOpts||2);i++){ const e=document.getElementById('npo'+i); if(e&&(e.value||'').trim()) _n++; } if(_n<2){ alert('A question needs at least two choices. Add them, or turn the question off.'); return; } } if(!state.user||!state.user.id){ alert('You appear to be signed out — please sign in again, then post.'); return; } const btn=document.getElementById('postbtn'); if(btn){ btn.textContent=f?'Uploading…':'Posting…'; btn.disabled=true; } let media_url=null, media_type=null; if(f){ media_url=await uploadMedia(f); if(!media_url){ if(btn){btn.textContent='Post';btn.disabled=false;} return; } media_type=f.type.startsWith('video')?'video':(f.type.startsWith('audio')?'audio':'image'); } const ch=state.ctx.ch||'announcements'; const _ins={author_id:state.user.id, author_name:(state.profile&&state.profile.name)||'Someone', channel:ch, body, media_url, media_type}; const r=await sb.from('posts').insert(_ins).select('id').maybeSingle(); if(r&&r.error){ alert('Could not post: '+r.error.message); if(btn){btn.textContent='Post';btn.disabled=false;} return; } /* a poll, a must-confirm or an audience are rows about this post, so they need its id */ try{ if(r&&r.data&&r.data.id) await savePostExtras(r.data.id); }catch(e){} try{ await notifyMentions(body, {ch:ch, aud:!!(window._npTools&&window._npTools.aud)}); }catch(e){} window._npmedia=null; state.community=null; go('community',{ch}); };
 // Keeps the community nav badge in sync with window._communityUnread without a full re-render.
 window._updateCommunityBadge=function(){
   const tot=window._communityUnread||0;
@@ -82,7 +113,7 @@ window.markUnreadFrom=async function(pid){
   _updateCommunityBadge();
   const t=document.createElement('div'); t.textContent='Marked unread — it\'ll show on Community until you open it again'; t.style.cssText='position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1A1A1A;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:10050;box-shadow:0 6px 20px rgba(0,0,0,.25)'; document.body.appendChild(t); setTimeout(()=>t.remove(),2600);
 };
-window.commentNew=async function(pid){ const inp=document.getElementById('rc'+pid); const body=(inp.value||'').trim(); if(!body) return; const ch=state.ctx.ch||'announcements'; const r=await sb.from('comments').insert({post_id:pid, author_id:state.user.id, author_name:(state.profile&&state.profile.name)||'Someone', body}).select('id').maybeSingle(); if(r&&r.error){ alert('Could not reply: '+r.error.message); return; } try{ const _q=window._quoteFor&&window._quoteFor[pid]; if(_q && r.data && r.data.id){ await sb.from('day_items').insert({kind:'quote',title:String(r.data.id),on_date:null,detail:JSON.stringify({author:_q.author,text:_q.text,cid:_q.cid}),created_by:state.user.id}); } if(window._quoteFor) delete window._quoteFor[pid]; }catch(e){} try{ await notifyMentions(body); }catch(e){} state.community=null; go('community',{ch}); };
+window.commentNew=async function(pid){ const inp=document.getElementById('rc'+pid); const body=(inp.value||'').trim(); if(!body) return; window._rcBusy=window._rcBusy||{}; if(window._rcBusy[pid]) return; window._rcBusy[pid]=true; const ch=state.ctx.ch||'announcements'; let r; try{ r=await sb.from('comments').insert({post_id:pid, author_id:state.user.id, author_name:(state.profile&&state.profile.name)||'Someone', body}).select('id').maybeSingle(); }catch(e){ r={error:e}; } window._rcBusy[pid]=false; if(r&&r.error){ alert('Could not reply: '+(r.error.message||r.error)); return; } inp.value=''; try{ const _q=window._quoteFor&&window._quoteFor[pid]; if(_q && r.data && r.data.id){ await sb.from('day_items').insert({kind:'quote',title:String(r.data.id),on_date:null,detail:JSON.stringify({author:_q.author,text:_q.text,cid:_q.cid}),created_by:state.user.id}); } if(window._quoteFor) delete window._quoteFor[pid]; }catch(e){} try{ const _pp=((state.community&&state.community.posts)||[]).find(function(x){ return x.id===pid; }); await notifyMentions(body, {ch:(_pp&&_pp.channel)||ch, aud:!!(_pp&&((_cmeta().aud||{})[String(pid)]))}); }catch(e){} state.community=null; await window._comRedraw(); };
 
 async function vFeedback(v){
   const isAdmin = state.profile && state.profile.role==='admin';
@@ -99,7 +130,7 @@ async function vFeedback(v){
   }
   v.innerHTML=h;
 }
-window.sendFeedback=async function(){ const ta=document.getElementById('fb'); const body=(ta.value||'').trim(); if(!body) return; await sb.from('feedback').insert({author_id:state.user.id, author_name:state.profile.name, body}); const m=document.getElementById('fbmsg'); if(m) m.textContent='Sent — thank you!'; ta.value=''; setTimeout(()=>go('feedback'),800); };
+window.sendFeedback=async function(){ const ta=document.getElementById('fb'); const body=(ta.value||'').trim(); if(!body) return; if(window._fbBusy) return; window._fbBusy=true; let _r; try{ _r=await sb.from('feedback').insert({author_id:state.user.id, author_name:state.profile.name, body}); }catch(e){ _r={error:e}; } window._fbBusy=false; const m=document.getElementById('fbmsg'); if(_r&&_r.error){ if(m) m.textContent='That did not send — check your connection and try again.'; return; } if(m) m.textContent='Sent — thank you!'; ta.value=''; setTimeout(()=>go('feedback'),800); };
 
 function vDownloads(v){
   setTitle("Downloads","Every workbook and printable, in one place");
@@ -177,7 +208,7 @@ window.delResource=async function(id){ await sb.from('resources').delete().eq('i
 
 /* ---------- Ask (answers from your own training) ---------- */
 function stripHtml(html){ const d=document.createElement('div'); d.innerHTML=html||''; return (d.textContent||'').replace(/\s+/g,' ').trim(); }
-function allLessons(){ const out=[]; Object.keys(state.lessons).forEach(tid=>(state.lessons[tid]||[]).forEach(l=>out.push(l))); return out; }
+function allLessons(){ const out=[]; let _ok=null; try{ if(typeof visibleTracks==='function') _ok=new Set(visibleTracks().map(function(t){ return String(t.id); })); }catch(e){} Object.keys(state.lessons).filter(function(tid){ return !_ok || _ok.has(String(tid)); }).forEach(tid=>(state.lessons[tid]||[]).forEach(l=>out.push(l))); return out; }
 function askSearch(q){ const terms=q.toLowerCase().split(/\W+/).filter(w=>w.length>2); if(!terms.length)return[]; return allLessons().map(l=>{ const text=(l.title+' '+(l.subtitle||'')+' '+stripHtml(l.body)); const low=text.toLowerCase(); let sc=0; terms.forEach(t=>{ sc+=(low.split(t).length-1)+(l.title.toLowerCase().includes(t)?6:0); }); return {l,sc,text}; }).filter(x=>x.sc>0).sort((a,b)=>b.sc-a.sc).slice(0,4); }
 function snippet(text,q){ const terms=q.toLowerCase().split(/\W+/).filter(w=>w.length>2); let idx=-1; for(const t of terms){ idx=text.toLowerCase().indexOf(t); if(idx>=0)break; } if(idx<0)idx=0; const start=Math.max(0,idx-70); return (start>0?'…':'')+text.slice(start,start+210).trim()+'…'; }
 function vAsk(v){
@@ -377,7 +408,7 @@ async function vRM(v){
   if(fixed.length){ h+=`<div class="sec" style="margin-top:18px">Recently fixed</div><div class="card">`+fixed.slice(0,8).map(i=>`<div class="lesson-row" style="opacity:.62"><div style="font-size:15.5px;color:var(--green)">✓</div><div style="flex:1;min-width:0"><div style="font-weight:500;text-decoration:line-through">${esc(i.d.what||'')}</div></div><span onclick="rmReopen('${i.id}')" style="cursor:pointer;color:var(--muted);font-size:15.5px;margin-left:8px" title="Not fixed after all — put it back on the list"><i class="ti ti-arrow-back-up"></i></span><span onclick="rmDel('${i.id}')" style="cursor:pointer;color:var(--muted);font-size:15.5px;margin-left:8px" title="Remove"><i class="ti ti-trash"></i></span></div>`).join('')+`</div>`; }
   v.innerHTML=h;
 }
-window.rmAdd=async function(){ const wEl=document.getElementById('rmWhat'); const what=(wEl&&wEl.value||'').trim(); if(!what){ alert('What needs fixing? Add that first.'); return; } const where=((document.getElementById('rmWhere')||{}).value||'').trim(); const safety=!!((document.getElementById('rmSafety')||{}).checked); const anyone=!!((document.getElementById('rmAnyone')||{}).checked); const assignees=anyone?[]:[...document.querySelectorAll('.rmAsg:checked')].map(c=>c.value); let media_url=null,media_type=null; const fEl=document.getElementById('rmFile'); const btn=document.querySelector('[onclick="rmAdd()"]'); if(fEl&&fEl.files&&fEl.files[0]){ if(btn){btn.innerHTML='<i class="ti ti-loader"></i> Uploading…';btn.style.pointerEvents='none';} const f=fEl.files[0]; media_type=(f.type||'').indexOf('video')===0?'video':'image'; media_url=await uploadMedia(f); } await sb.from('day_items').insert({kind:'fixit',on_date:null,title:what.slice(0,80),done:false,detail:JSON.stringify({what,where,safety,anyone,assignees,media_url,media_type,created:new Date().toISOString()}),created_by:state.user.id}); vRM(document.getElementById('view')); };
+window.rmAdd=async function(){ const wEl=document.getElementById('rmWhat'); const what=(wEl&&wEl.value||'').trim(); if(!what){ alert('What needs fixing? Add that first.'); return; } if(window._rmBusy) return; window._rmBusy=true; try{ const where=((document.getElementById('rmWhere')||{}).value||'').trim(); const safety=!!((document.getElementById('rmSafety')||{}).checked); const anyone=!!((document.getElementById('rmAnyone')||{}).checked); const assignees=anyone?[]:[...document.querySelectorAll('.rmAsg:checked')].map(c=>c.value); let media_url=null,media_type=null; const fEl=document.getElementById('rmFile'); const btn=document.querySelector('[onclick="rmAdd()"]'); if(fEl&&fEl.files&&fEl.files[0]){ if(btn){btn.innerHTML='<i class="ti ti-loader"></i> Uploading…';btn.style.pointerEvents='none';} const f=fEl.files[0]; media_type=(f.type||'').indexOf('video')===0?'video':'image'; media_url=await uploadMedia(f); if(!media_url){ if(btn){ btn.innerHTML='Add'; btn.style.pointerEvents=''; } return; } } const _ir=await sb.from('day_items').insert({kind:'fixit',on_date:null,title:what.slice(0,80),done:false,detail:JSON.stringify({what,where,safety,anyone,assignees,media_url,media_type,created:new Date().toISOString()}),created_by:state.user.id}); if(_ir&&_ir.error){ alert('That did not save: '+_ir.error.message); if(btn){ btn.style.pointerEvents=''; } return; } vRM(document.getElementById('view')); } finally { window._rmBusy=false; } };
 window.rmFilePick=function(el){ const n=document.getElementById('rmFileName'); if(n&&el&&el.files&&el.files[0]) n.textContent='📎 '+el.files[0].name; };
 window.rmAsgFilter=function(q){ q=(q||'').toLowerCase().trim(); document.querySelectorAll('#rmAsgWrap [data-name]').forEach(el=>{ const inp=el.querySelector('input'); const checked=inp&&inp.checked; el.style.display=(!q||el.getAttribute('data-name').indexOf(q)>=0||checked)?'':'none'; }); };
 window.rmDone=async function(id){ await sb.from('day_items').update({done:true}).eq('id',id); if(state.page==='rm') vRM(document.getElementById('view')); else if(typeof refreshView==='function') refreshView(); else render(); };
@@ -573,11 +604,13 @@ function pollBlock(p){
   </div>`;
 }
 window.pollVote=async function(pid,i){
+  if(window._pvBusy) return; window._pvBusy=true; try{
   await sb.from('day_items').delete().eq('kind','pollvote').eq('title',String(pid)).eq('created_by',state.user.id);
   const r=await sb.from('day_items').insert({kind:'pollvote',title:String(pid),on_date:null,
     detail:JSON.stringify({opt:i,name:_meRoster()||((state.profile||{}).name||'')}),created_by:state.user.id});
   if(r&&r.error){ alert('Your answer did not save: '+r.error.message); return; }
-  state.community=null; go('community',state.ctx);
+  state.community=null; await window._comRedraw();
+  } finally { window._pvBusy=false; }
 };
 
 /* ---- must confirm ----
@@ -608,7 +641,7 @@ function confirmBlock(p,isLeader){
   }
   if(isLeader){
     h+=`<div style="padding:10px 13px;border-top:1px solid var(--line);background:var(--card)">
-      <div style="font-size:13px;font-weight:700">${done.length} of ${need.length} confirmed</div>`;
+      <div style="font-size:13px;font-weight:700">${doneNames.size} of ${need.length} confirmed</div>`;
     if(left.length) h+=`<div class="muted" style="font-size:13px;margin-top:4px;line-height:1.5">Still waiting on ${esc(left.join(', '))}</div>
       <button class="btn" style="width:auto;margin-top:8px;padding:4px 11px;font-size:12.5px" onclick="remindConfirm(${p.id})"><i class="ti ti-bell"></i> Remind the ${left.length}</button>`;
     else h+=`<div class="muted" style="font-size:13px;margin-top:4px">Everyone has confirmed.</div>`;
@@ -617,10 +650,12 @@ function confirmBlock(p,isLeader){
   return h+`</div>`;
 }
 window.confirmRead=async function(pid){
+  if(window._crBusy) return; window._crBusy=true; try{
   const r=await sb.from('day_items').insert({kind:'readok',title:String(pid),on_date:null,
     detail:JSON.stringify({name:_meRoster()||((state.profile||{}).name||''),at:new Date().toISOString()}),created_by:state.user.id});
   if(r&&r.error){ alert('That did not save: '+r.error.message); return; }
-  state.community=null; go('community',state.ctx);
+  state.community=null; await window._comRedraw();
+  } finally { window._crBusy=false; }
 };
 window.remindConfirm=async function(pid){
   const m=_cmeta(), key=String(pid);
@@ -635,6 +670,7 @@ window.remindConfirm=async function(pid){
 /* ---- the composer's extra tools ---- */
 window._npTools=null;
 function composerTools(isLeader){
+  if(!window._comKeep){ if(window._rec){ try{ window.voiceCancel(); }catch(e){} } window._npmedia=null; }
   window._npTools={poll:false,must:false,aud:false};
   window._npAud={pos:[],skills:[],names:[]};
   window._npOpts=2; window._npOptVals=[];
@@ -829,9 +865,15 @@ window.npPick=function(n){
 // Tells the people a message names. Never yourself.
 async function notifyMentions(body, where){
   const me=_meRoster(), from=(state.profile&&state.profile.name)||'';
-  const who=mentionResolve(body).filter(function(n){ return n!==me && n!==from; });
+  let who=mentionResolve(body).filter(function(n){ return n!==me && n!==from; });
   if(!who.length) return;
-  await notify({title:(from||'Someone')+' mentioned you', body:String(body||'').slice(0,160), who:who, act:"go('community')"});
+  where=where||{}; const ch=where.ch||state.ctx.ch||'announcements';
+  /* A mention used to send the first 160 characters to whoever was named -- including
+     a team member named in the leadership channel, in a message about them. */
+  let open=false; try{ const cc=effectiveChannels().find(function(x){ return x.id===ch; }); open=!!(cc && !cc.hidden && cc.memberVisible); }catch(e){}
+  if(!open){ const L={'Owner':1,'GM':1,'General Manager':1,'Manager':1,'Supervisor':1}; const pm=window._posMap||{}; who=who.filter(function(n){ return L[pm[n]]; }); if(!who.length) return; }
+  const text=where.aud ? 'Open Messages to read it.' : String(body||'').slice(0,160);
+  await notify({title:(from||'Someone')+' mentioned you', body:text, who:who, act:"go('community',{ch:'"+String(ch).replace(/[^a-zA-Z0-9_-]/g,'')+"'})"});
 }
 
 /* ---------- Voice messages ----------
@@ -850,7 +892,7 @@ function _voiceUI(){
   const pv=document.getElementById('npprev'); if(!pv) return;
   pv.innerHTML=`<div class="row" style="gap:10px;align-items:center;border:1px solid #E5B4B4;background:#FDF1F1;border-radius:12px;padding:10px 13px">
     <span style="width:11px;height:11px;border-radius:50%;background:#C0392B;flex-shrink:0"></span>
-    <span style="font-weight:800;font-size:14px;color:#8A1C1C;font-variant-numeric:tabular-nums">${_mmss(_recSecs())}</span>
+    <span id="recT" style="font-weight:800;font-size:14px;color:#8A1C1C;font-variant-numeric:tabular-nums">${_mmss(_recSecs())}</span>
     <span class="faint" style="font-size:12.5px">Recording — up to 3 minutes</span>
     <button class="btn pri" style="width:auto;margin-left:auto;padding:5px 13px;font-size:13px" onclick="voiceStop()">Stop</button>
     <button class="btn" style="width:auto;padding:5px 11px;font-size:13px" onclick="voiceCancel()">Cancel</button></div>`;
@@ -866,7 +908,8 @@ function _voicePreview(f, secs){
     <audio controls src="${url}" style="width:100%"></audio></div>`;
 }
 window.voiceStart=async function(){
-  if(window._rec){ return; }
+  if(window._rec || window._recStarting){ return; }
+  window._recStarting=true; setTimeout(function(){ window._recStarting=false; }, 4000);
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
     alert('This browser cannot record audio. You can still attach a photo or a video.'); return;
   }
@@ -894,7 +937,7 @@ window.voiceStart=async function(){
   try{ mr.start(); }catch(e){ try{ stream.getTracks().forEach(function(t){t.stop();}); }catch(e2){} alert('Recording would not start.'); return; }
   window._rec=mr; window._recStart=Date.now(); window._recCancel=false;
   _voiceUI();
-  window._recTimer=setInterval(_voiceUI, 250);
+  window._recTimer=setInterval(function(){ const t=document.getElementById('recT'); if(t) t.textContent=_mmss(_recSecs()); else _voiceUI(); }, 250);
   window._recMax=setTimeout(function(){ if(window._rec) window.voiceStop(); }, 180000);
 };
 window.voiceStop=function(){ const mr=window._rec; if(!mr) return; try{ mr.stop(); }catch(e){ window._rec=null; clearInterval(window._recTimer); } };
@@ -944,4 +987,4 @@ function quotedBlock(cid){
     <div style="font-size:12px;font-weight:700;color:var(--muted)">${esc(q.author||'')}</div>
     <div class="faint" style="font-size:12.5px;line-height:1.4">${esc(q.text||'')}</div></div>`;
 }
-window.chanMore=function(){ window._chanMore=!window._chanMore; vCommunity(document.getElementById('view')); };
+window.chanMore=function(){ window._chanMore=!window._chanMore; window._comRedraw(); };

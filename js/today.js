@@ -24,14 +24,17 @@ async function vSchedule(v){
      or an availability change -- still say availability/timeoff. Send them to the tab
      that now answers both rather than dropping them on the schedule. */
   if(stab==='availability'||stab==='timeoff') stab='whenwork';
-  const tabs=TABS.filter(t=>myRank()>=t[2]); const allowed=new Set(tabs.map(t=>t[0])); const useTab=allowed.has(stab)?stab:'overview';
+  const tabs=TABS.filter(t=>myRank()>=t[2]); const allowed=new Set(tabs.map(t=>t[0])); const useTab=(allowed.has(stab)||(stab==='reports'&&myRank()>=3))?stab:'schedule';
   v.innerHTML=`<div class="schtabs">`+tabs.map(t=>`<button class="schtab${useTab===t[0]?' on':''}" onclick="schGo('${t[0]}')">${t[1]}</button>`).join('')+`</div><div id="schbody"><div class="muted">Loading…</div></div>`;
   const body=document.getElementById('schbody');
-  ({schedule:schBoard, team:schTeam, whenwork:schWhenWork, availability:schWhenWork, timeoff:schWhenWork, pool:schPool, reports:schReports}[useTab]||schBoard)(body);
+  /* The footer below used to be appended and then wiped when the board finished drawing. */
+  const _tok=(window._schTabTok=(window._schTabTok||0)+1);
+  try{ await ({schedule:schBoard, team:schTeam, whenwork:schWhenWork, availability:schWhenWork, timeoff:schWhenWork, pool:schPool, reports:schReports}[useTab]||schBoard)(body); } finally { }
+  if(_tok!==window._schTabTok || !document.body.contains(body)) return;
   /* Taking Reports off the tab bar should not make it unreachable -- the printable
      week totals still have their use at month end. One quiet line under the schedule
      rather than a permanent tab. */
-  if(useTab==='schedule'||!allowed.has(stab)){
+  if(useTab==='schedule' && myRank()>=3){
     const _f=document.createElement('div');
     _f.className='faint';
     _f.style.cssText='font-size:12.5px;text-align:center;margin:18px 0 4px';

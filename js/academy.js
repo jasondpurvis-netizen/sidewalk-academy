@@ -205,7 +205,9 @@ async function vCommunity(v){
   const ch = state.ctx.ch || 'announcements';
   const tag = (state.ctx.tag||'').toLowerCase();
   setTitle("Community", tag?('Posts tagged '+tag):"Talk it through together");
-  if(!state.community){ v.innerHTML='<div class="waiting"><i></i><i></i><i></i></div>'; const [p,c,m,rx,rd,pf,cd,pn]=await Promise.all([ sb.from('posts').select('*').order('created_at',{ascending:false}), sb.from('comments').select('*').order('created_at'), sb.from('channel_modes').select('*'), sb.from('reactions').select('*'), sb.from('channel_reads').select('*').eq('user_id',state.user.id), sb.from('profiles').select('id,name,avatar_url'), sb.from('day_items').select('title,detail').eq('kind','chandef'), sb.from('day_items').select('id,kind,title,detail,created_by').in('kind',['pin','poll','pollvote','mustread','readok','postaud','quote']) ]); const chandefs=(cd.data||[]).map(r=>{ try{ const d=typeof r.detail==='string'?JSON.parse(r.detail||'{}'):(r.detail||{}); d.id=d.id||r.title; return d; }catch(e){ return null; } }).filter(x=>x&&x.id); state.community={posts:p.data||[],comments:c.data||[],modes:m.data||[],reactions:rx.data||[],reads:rd.data||[],profiles:pf.data||[],chandefs,pins:(pn.data||[]).filter(function(r){return r.kind==='pin';}),meta:splitPostMeta(pn.data||[])}; }
+  /* Loaded once and kept for the life of the tab, so a new announcement never arrived. */
+  if(state.community && Date.now()-(state.community._at||0)>45000) state.community=null;
+  if(!state.community){ v.innerHTML='<div class="waiting"><i></i><i></i><i></i></div>'; const [p,c,m,rx,rd,pf,cd,pn]=await Promise.all([ sb.from('posts').select('*').order('created_at',{ascending:false}), sb.from('comments').select('*').order('created_at'), sb.from('channel_modes').select('*'), sb.from('reactions').select('*'), sb.from('channel_reads').select('*').eq('user_id',state.user.id), sb.from('profiles').select('id,name,avatar_url'), sb.from('day_items').select('title,detail').eq('kind','chandef'), sb.from('day_items').select('id,kind,title,detail,created_by').in('kind',['pin','poll','pollvote','mustread','readok','postaud','quote']) ]); const chandefs=(cd.data||[]).map(r=>{ try{ const d=typeof r.detail==='string'?JSON.parse(r.detail||'{}'):(r.detail||{}); d.id=d.id||r.title; return d; }catch(e){ return null; } }).filter(x=>x&&x.id); if(p.error) throw p.error; state.community={_at:Date.now(),posts:p.data||[],comments:c.data||[],modes:m.data||[],reactions:rx.data||[],reads:rd.data||[],profiles:pf.data||[],chandefs,pins:(pn.data||[]).filter(function(r){return r.kind==='pin';}),meta:splitPostMeta(pn.data||[])}; }
   if(!window._posMap||!window._profiles||!window._archived){ try{ await Promise.all([loadPositions(),loadProfiles(),loadArchived()]); }catch(e){} }
   const allCh=effectiveChannels();
   const canCh=id=>{ const cc=allCh.find(x=>x.id===id); if(!cc||cc.hidden) return false; return isLeader || cc.memberVisible; };
@@ -215,7 +217,7 @@ async function vCommunity(v){
      swipe and cost the thing that actually matters: a chip never sat in the same place
      twice, so you could not learn where one was. They stay in the order they are
      configured now. */
-  let posts = tag ? state.community.posts.filter(p=>(p.body||'').toLowerCase().includes(tag) && (p.channel!=='leadership'||isLeader)) : state.community.posts.filter(p=>p.channel===ch);
+  let posts = tag ? state.community.posts.filter(p=>(p.body||'').toLowerCase().includes(tag) && canCh(p.channel)) : state.community.posts.filter(p=>p.channel===ch);
   /* A post addressed to the bar team is not the whole team's problem. Leaders still see
      everything, with a chip saying who it went to. */
   posts = posts.filter(function(pp){ return isLeader || _audMe((((state.community.meta||{}).aud)||{})[String(pp.id)]); });

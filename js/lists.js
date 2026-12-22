@@ -89,7 +89,10 @@ async function vToday(v){
     sb.from('day_items').select('*').eq('on_date',iso).order('created_at'),
     sb.from('rotations').select('*').order('title'),
     sb.from('log_entries').select('*').gte('on_date',_hoff).order('created_at',{ascending:false}).limit(10),
-    sb.from('day_items').select('*').gte('on_date',iso).order('on_date').limit(60),
+    /* Every kind of row shares this table, so the first sixty from today on could be all
+       notifications and punches -- and a catering order never reached the page. Ask for
+       the calendar kinds only, and only the week ahead. */
+    sb.from('day_items').select('*').in('kind',['catering','delivery','holiday','event','order','note','people','training','task','rm','clean']).gte('on_date',iso).lte('on_date',(function(){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+7); return isoDate(d); })()).order('on_date').limit(200),
     sb.from('shifts').select('*').eq('on_date',iso),
     sb.from('day_items').select('*').in('kind',['mission','vision']),
     sb.from('day_items').select('*').eq('kind','fixit').eq('done',false).order('created_at'),
@@ -100,6 +103,7 @@ async function vToday(v){
     sb.from('certifications').select('person_name,cert_type,expires_on').not('expires_on','is',null),
     loadDates(), loadArchived()
   ]);
+  if(ri.error) throw ri.error;   // a failed read is not an empty day
   const items=ri.data||[], rots=rr.data||[], notes=rn.data||[], _calAll=(ru.data||[]).filter(u=>['catering','delivery','holiday','event','order','note','people','training','task','rm','clean'].includes(u.kind)),
     /* Catering, deliveries, holidays and events were not in this list, and the query asked
        for dates strictly after today -- so a catering order was invisible on Today both
@@ -107,13 +111,13 @@ async function vToday(v){
        future order that nobody sees until it is late. Today's own events now have their own
        block, and what is coming is bounded to a week rather than the next forty rows. */
     _today7=(function(){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+7); return isoDate(d); })(),
-    todayEvents=_calAll.filter(u=>u.on_date===iso && !u.done),
+    todayEvents=_calAll.filter(u=>u.on_date===iso && !u.done && ['catering','delivery','holiday','event','rm','clean'].includes(u.kind)),
     upcoming=_calAll.filter(u=>u.on_date>iso && u.on_date<=_today7);
   const shifts=(rsh.data||[]).sort((a,b)=>(a.start_time||'').localeCompare(b.start_time||'')); const mv={}; (rmv.data||[]).forEach(x=>mv[x.kind]=x); const mtext=(mv.mission&&mv.mission.detail)||'', vtext=(mv.vision&&mv.vision.detail)||''; /* The why no longer interrupts the app on the way in. It ran once a day as a full-screen
      moment, and the honest outcome is that people dismiss it on reflex -- which teaches them
      to dismiss whatever appears there next. It is still on the Academy hero, and still
      editable, for somebody who came to read it. */ const ops=(state.profile&&state.profile.role==='admin')||(typeof myRank==='function'&&myRank()>=3)||(typeof hasGrant==='function'&&hasGrant('schedule'));
-  const dueRots=rots.filter(r=>{ if(!r.last_done) return true; const d=new Date(r.last_done); d.setDate(d.getDate()+(r.cadence_days||7)); return isoDate(d)<=iso; });
+  const dueRots=rots.filter(r=>{ if(!r.last_done) return true; const d=new Date(String(r.last_done).slice(0,10)+'T12:00:00'); d.setDate(d.getDate()+(r.cadence_days||7)); return isoDate(d)<=iso; });
   const ojrItem=items.find(i=>i.kind==='ojr');
   const boardItems=items.filter(i=>['order','note','people','training','task'].includes(i.kind)); // only real board items — never internal/feature rows (csconfig, list, fixit, etc.)
   const open=boardItems.filter(i=>!i.done);
@@ -127,7 +131,11 @@ async function vToday(v){
   const meRoster=(typeof myRosterName==='function')?myRosterName():meName; // login name may be short ("Presley"); roster name is "Presley Elizondo" — match on roster
   const _rank=(typeof myRank==='function')?myRank():1;
   if(!ops){
-    let hL=communityDigestCard();
+    let hL='';
+    try{ const _un=(_rNotif||[]).filter(n=>n.unread);
+      if(_un.length){ hL+=`<div class="card" style="padding:14px 16px;margin-bottom:16px;border-left:4px solid #2F7F91"><div style="font-weight:700;font-size:14.5px;margin-bottom:6px"><i class="ti ti-bell"></i> ${_un.length===1?'New for you':_un.length+' new for you'}</div>`+_un.slice(0,6).map(n=>`<div onclick="markNotifsSeen();${esc(n.act||"go('today')")}" style="cursor:pointer;padding:8px 0;border-top:1px solid var(--line)"><div style="font-weight:600;font-size:14px">${esc(n.title||'')}</div>${n.body?`<div class="muted" style="font-size:13px;line-height:1.45">${esc(n.body)}</div>`:''}</div>`).join('')+`<div style="margin-top:8px"><span onclick="markNotifsSeen();vToday(document.getElementById('view'))" style="cursor:pointer;color:var(--brand);font-size:13px;font-weight:600">Got it</span></div></div>`; }
+    }catch(e){}
+    hL+=communityDigestCard();
     // the why now opens each person's day as its own moment (showWhyMoment), so it isn't repeated here
     if(state.progress && state.progress.size===0){ hL+=`<div class="card" style="padding:18px 20px;margin-bottom:16px"><div style="font-weight:700;font-size:15.5px;margin-bottom:5px">👋 Welcome to ${esc((state.settings&&state.settings.academy_name)||'the Academy')}</div><div class="muted" style="font-size:14px;line-height:1.62">Your space to grow as a leader. Start with <b>Foundations of Leadership</b> below.</div></div>`; }
     let _cL=null; for(const t of visibleTracks()){ for(const l of trackLessons(t.id)){ if(!isDone(l.id)){ _cL={t,l}; break; } } if(_cL) break; }
@@ -198,7 +206,7 @@ async function vToday(v){
   if(_hn.length){ S.push(_sub('var(--calm)','','', 'ti-arrow-forward-up','Shift notes', _hn.map(nt=>`<div style="background:#fff;border:1px solid #E4E1F7;border-radius:8px;padding:10px 12px;margin-bottom:8px"><div class="row" style="gap:8px;margin-bottom:4px;align-items:center"><span style="font-weight:600;font-size:12.5px">${esc(nt.author_name||'Someone')}</span>${nt.segment?`<span style="font-size:15.5px;font-weight:600;letter-spacing:-.012em;text-transform:none;color:var(--ink);background:#EEEDFE;border-radius:5px;padding:1px 6px">${esc(nt.segment)}</span>`:''}<span class="faint" style="font-size:12.5px;margin-left:auto">${timeAgo(nt.created_at)}</span></div><div class="muted" style="font-size:14px;line-height:1.5;white-space:pre-wrap">${linkifyTags(nt.body)}</div><div class="row" style="margin-top:6px"><button onclick="resolveHandoff(${nt.id})" style="border:1px solid #C9C4F0;background:#fff;color:#534AB7;font-size:12.5px;font-weight:700;cursor:pointer;border-radius:8px;padding:2px 10px;margin-left:auto"><i class="ti ti-check"></i> Clear</button></div></div>`).join(''))); }
   if(upcoming.length){ const byd={}; upcoming.forEach(u=>{ (byd[u.on_date]=byd[u.on_date]||[]).push(u); }); S.push(_sub('var(--soon)','','', 'ti-calendar-event','Coming up', Object.keys(byd).sort().map(d=>{ const dd=new Date(d+'T00:00:00'); const lbl=dd.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}); return `<div style="padding:3px 0"><div style="font-weight:600;font-size:12.5px;margin-bottom:2px">${lbl}</div>`+byd[d].map(u=>`<div class="row" style="gap:8px;padding:2px 0"><span style="font-size:14px">${({catering:'🍱',delivery:'🚚',holiday:'🎉',event:'⭐',order:'🛍️',rm:'🔧',clean:'🧽',note:'📝',people:'👋',training:'🎓'})[u.kind]||'📌'}</span><span style="flex:1;font-size:14px">${esc(u.title)}${u.detail?' <span class="faint">— '+esc(u.detail)+'</span>':''}</span>${isAdmin?`<span style="cursor:pointer;color:var(--faint)" onclick="delDayItem(${u.id})">✕</span>`:''}</div>`).join('')+`</div>`; }).join(''))); }
   let _clean='';
-  { const bySec={}; rots.forEach(r=>{ (bySec[r.area||'General']=bySec[r.area||'General']||[]).push(r); }); const nextDue=r=>{ if(!r.last_done)return null; const d=new Date(r.last_done); d.setDate(d.getDate()+(r.cadence_days||7)); return d; };
+  { const bySec={}; rots.forEach(r=>{ (bySec[r.area||'General']=bySec[r.area||'General']||[]).push(r); }); const nextDue=r=>{ if(!r.last_done)return null; const d=new Date(String(r.last_done).slice(0,10)+'T12:00:00'); d.setDate(d.getDate()+(r.cadence_days||7)); return d; };
     if(rots.length||isAdmin){ _clean=`<div id="cleanSec" style="border-top:1px solid var(--line);border-left:4px solid #64748B"><div style="cursor:pointer;user-select:none;padding:13px 16px;display:flex;align-items:center;gap:8px" onclick="var e=document.getElementById('deepClean');var c=document.getElementById('deepCleanChev');if(e){var open=e.style.display==='none';e.style.display=open?'block':'none';if(c)c.style.transform=open?'rotate(180deg)':'none';}"><span style="font-size:15.5px;font-weight:600;letter-spacing:-.012em;text-transform:none;color:var(--ink)">Cleaning schedule</span><i id="deepCleanChev" class="ti ti-chevron-down" style="font-size:14px;color:#64748B;margin-left:auto;transition:transform .15s"></i></div><div id="deepClean" style="display:none;padding:0 14px 12px">`;
       Object.keys(bySec).sort().forEach(sec=>{ _clean+=`<div class="card" style="margin-bottom:10px"><div style="padding:8px 13px;border-bottom:1px solid var(--line);font-weight:600;font-size:15.5px;text-transform:none;letter-spacing:-.012em;color:var(--ink)">${esc(sec)}</div>`+bySec[sec].map(r=>{ const nd=nextDue(r); const due=!nd||isoDate(nd)<=iso; return `<div class="lesson-row"><div style="font-size:15.5px">${due?'🧽':'✅'}</div><div style="flex:1;min-width:0"><div style="font-weight:500;font-size:14px">${esc(r.title)}</div><div class="faint" style="font-size:12.5px">every ${r.cadence_days||7} days${nd?' · next '+isoDate(nd):' · never logged'}${due?' · <span style="color:var(--amber);font-weight:600">due</span>':''}</div></div><button class="btn" style="width:auto" onclick="doneRotation(${r.id})">Mark done</button>${isAdmin?`<button class="btn" style="width:auto;padding:4px 9px" onclick="delRotation(${r.id})">✕</button>`:''}</div>`; }).join('')+`</div>`; });
       if(isAdmin){ _clean+=`<div class="card" style="padding:13px"><div style="font-weight:600;font-size:14px;margin-bottom:8px">Add a cleaning task</div><div class="row" style="gap:8px;flex-wrap:wrap"><input id="rotitle" placeholder="Task (e.g. Deep clean ice machine)" style="flex:1;min-width:160px"/><input id="rotarea" placeholder="Section (e.g. Espresso)" style="width:130px"/><input id="rotcad" type="number" min="1" value="7" style="width:60px"/><span class="faint" style="font-size:12.5px;align-self:center">days</span><button class="btn pri" style="width:auto" onclick="addRotation()">Add</button></div></div>`; }
@@ -245,6 +253,7 @@ async function vToday(v){
     <button class="btn" style="width:auto" onclick="go('logbook')"><i class="ti ti-clipboard-check"></i> Shift log</button>
     <button class="btn" style="width:auto" onclick="go('rm')"><i class="ti ti-tool"></i> Fix-it list</button>
   </div>`;
+  if(rots.length && _clean) h+=`<div class="card" style="margin-top:16px;overflow:hidden">${_clean}</div>`;
   v.innerHTML=h;
 }
 window.addDayItem=async function(){ const title=val('dititle'); if(!title)return; const kind=document.getElementById('ditype').value; const detail=val('didetail'); const de=document.getElementById('didate'); const on=(de&&de.value)||isoDate(new Date()); await sb.from('day_items').insert({title,kind,detail,on_date:on,created_by:state.user.id}); vToday(document.getElementById('view')); };

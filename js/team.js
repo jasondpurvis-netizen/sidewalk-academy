@@ -31,11 +31,16 @@ window.offerTrainingSave=async function(tid){
   const names=[].slice.call(document.querySelectorAll('.otWho:checked')).map(function(c){return c.value;});
   if(!names.length){ if(msg){ msg.style.color='#B32D2D'; msg.textContent='Tick at least one person.'; } return; }
   if(go){ go.disabled=true; go.textContent='Assigning…'; }
-  const r=await sb.from('day_items').insert({kind:'trackassign',title:tid,on_date:null,detail:JSON.stringify({track_id:tid,names}),created_by:state.user.id});
+  const _old=await sb.from('day_items').select('id,detail').eq('kind','trackassign').eq('title',tid);
+  if(_old.error){ if(msg){ msg.style.color='#B32D2D'; msg.textContent='Not assigned: '+_old.error.message; } if(go){ go.disabled=false; go.textContent='Try again'; } return; }
+  const _all=names.slice(); (_old.data||[]).forEach(function(x){ try{ const d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{}); (Array.isArray(d)?d:(d.names||[])).forEach(function(n){ if(_all.indexOf(n)<0) _all.push(n); }); }catch(e){} });
+  const r=await sb.from('day_items').insert({kind:'trackassign',title:tid,on_date:null,detail:JSON.stringify({track_id:tid,names:_all}),created_by:state.user.id});
+  if(!r.error && (_old.data||[]).length){ await sb.from('day_items').delete().in('id',(_old.data||[]).map(function(x){ return x.id; })); }
+  if(!r.error){ try{ state.trackAssign=state.trackAssign||{}; state.trackAssign[tid]=_all; }catch(e){} }
   if(r.error){ if(msg){ msg.style.color='#B32D2D'; msg.textContent='Not assigned: '+r.error.message; } if(go){ go.disabled=false; go.textContent='Try again'; } return; }
-  try{ await notify({title:'New training for you', body:'You have been added to a training track.', act:"go('home')"}); }catch(e){}
+  try{ await notify({title:'New training for you', body:'You have been added to a training track.', who:names, act:"go('home')"}); }catch(e){}
   const x=document.getElementById('otM'); if(x) x.remove();
-  vTeamSkills(document.getElementById('view'));
+  vTeam(document.getElementById('view'));
 };
 async function vTeamSkills(v){
   v.innerHTML='<div class="waiting"><i></i><i></i><i></i></div>';
@@ -124,8 +129,15 @@ function _saveProfileNow(name){
       const cur=await sb.from('day_items').select('id,detail').eq('kind','profile').eq('title',name).order('id',{ascending:false}).limit(1).maybeSingle();
       let stored={}; try{ stored=JSON.parse((cur.data&&cur.data.detail)||'{}')||{}; }catch(e){ stored={}; }
       const merged=Object.assign({}, stored, d);
-      await sb.from('day_items').delete().eq('kind','profile').eq('title',name);
-      await sb.from('day_items').insert({kind:'profile',title:name,on_date:null,detail:JSON.stringify(merged),created_by:state.user.id});
+      if(cur.error) return;                       // could not read what is stored: change nothing
+      let w;
+      if(cur.data&&cur.data.id){
+        w=await sb.from('day_items').update({detail:JSON.stringify(merged)}).eq('id',cur.data.id);
+        if(!(w&&w.error)) await sb.from('day_items').delete().eq('kind','profile').eq('title',name).neq('id',cur.data.id);
+      } else {
+        w=await sb.from('day_items').insert({kind:'profile',title:name,on_date:null,detail:JSON.stringify(merged),created_by:state.user.id});
+      }
+      if(w&&w.error){ try{ console.error('profile save failed', w.error); }catch(e){} return; }
       window._profiles[name]=merged;
     }catch(e){}
   },500);
@@ -742,7 +754,7 @@ window._paySave = async function(){
       const now=(+S[n]>0)? +S[n] : null, was=(+S0[n]>0)? +S0[n] : null;
       if(now===was) continue;
       const d=(window._profiles||{})[n]||(window._profiles[n]={});
-      if(now==null) delete d.salary; else d.salary=now;
+      if(now==null) d.salary=null; else d.salary=now;
       await _saveProfileImmediate(n);
     }
   }catch(e){
@@ -1418,7 +1430,7 @@ async function teamRoster(v){
   let h=`<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button onclick="openRosterImport()" style="background:transparent;border:1px solid var(--line2,#d5dde0);border-radius:8px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer;color:inherit"><i class="ti ti-upload"></i> Import from another scheduler</button></div><div class="faint" style="font-size:12.5px;margin-bottom:12px">Tap anyone to open their profile — position, birthday, hire date, contact, emergency contact and pay. Positions here flow to the schedule automatically.</div>`;
   h+=searchBox('rosterSearch','Search the team by name, position or station\u2026','rosterList')+`<div id="rosterList">`+searchEmpty('rosterList');
   if(!roster.length) h+=`<div class="card" style="padding:24px;text-align:center"><div class="faint">No team yet. Add people in Onboarding.</div></div>`;
-  ordered.forEach(pos=>{ const c=POS_COL[pos]||'#94A3B8'; h+=`<div data-sgroup><div class="band" style="background:${c}14;color:${c};border-left:4px solid ${c};margin:14px 0 0">${esc(pos)} <span style="opacity:.7;font-weight:500">· ${groups[pos].length}</span></div><div class="card" style="margin-top:0">`+groups[pos].slice().sort().map(n=>{ const p=profileOf(n); const inits=(n||'?').split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase(); const sub=p.mobile?esc(p.mobile):'Tap to view profile'; return `<div data-srow class="row" style="padding:11px 15px;border-bottom:1px solid var(--line);cursor:pointer" onclick='openProfile(${JSON.stringify(n)})'><span class="av">${esc(inits)}</span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(n)}</div><div class="faint" style="font-size:12.5px">${sub}</div></div><i class="ti ti-chevron-right" style="color:var(--faint)"></i></div>`; }).join('')+`</div></div>`; });
+  ordered.forEach(pos=>{ const c=POS_COL[pos]||'#94A3B8'; h+=`<div data-sgroup><div class="band" style="background:${c}14;color:${c};border-left:4px solid ${c};margin:14px 0 0">${esc(pos)} <span style="opacity:.7;font-weight:500">· ${groups[pos].length}</span></div><div class="card" style="margin-top:0">`+groups[pos].slice().sort().map(n=>{ const p=profileOf(n); const inits=(n||'?').split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase(); const sub=p.mobile?esc(p.mobile):'Tap to view profile'; return `<div data-srow class="row" style="padding:11px 15px;border-bottom:1px solid var(--line);cursor:pointer" onclick='openProfile(${_jq(n)})'><span class="av">${esc(inits)}</span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(n)}</div><div class="faint" style="font-size:12.5px">${sub}</div></div><i class="ti ti-chevron-right" style="color:var(--faint)"></i></div>`; }).join('')+`</div></div>`; });
   h+=`</div>`;
   v.innerHTML=h;
 }
@@ -1432,7 +1444,7 @@ async function teamFormer(v){
   if(!archRows.length){ h+=`<div class="card" style="padding:26px;text-align:center"><div class="faint">No former team members.</div></div>`; v.innerHTML=h; return; }
   h+=`<input id="fsearch" placeholder="Search former team by name…" oninput="var q=this.value.toLowerCase();var n=0;document.querySelectorAll('#formerlist>[data-fn]').forEach(function(el){var m=el.getAttribute('data-fn').indexOf(q)>=0;el.style.display=m?'':'none';if(m)n++;});var c=document.getElementById('fcount');if(c)c.textContent=q?(n+' of ${archRows.length}'):('${archRows.length} former');" style="width:100%;padding:11px 13px;border:1px solid var(--line2);border-radius:8px;font-size:14px;background:var(--card);color:var(--ink);font-family:inherit"/><div class="faint" id="fcount" style="font-size:12.5px;margin:8px 0 12px">${archRows.length} former</div>`;
   const rehireMeta={Eligible:['Eligible for rehire','#1B7B3F','#E7F5EC'],Conditional:['Conditional','#B7791F','#FBF0DA'],No:['Do not rehire','#A32D2D','#FCEBEB']};
-  h+=`<div id="formerlist">`+archRows.map(a=>{ const rm=rehireMeta[a.d.rehire]||['Rehire — not set','#64748B','#EEF1F4']; const inits=(a.name||'?').split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase(); const sub=[esc(posOf(a.name))]; if(a.d.date)sub.push('left '+esc(a.d.date)); if(a.d.reason)sub.push(esc(a.d.reason)); if(a.d.mobile)sub.push(esc(a.d.mobile)); const fn=esc((a.name+' '+(a.d.reason||'')).toLowerCase()); return `<div class="card" data-fn="${fn}" style="padding:14px 16px;margin-bottom:10px"><div class="row" style="gap:10px"><span class="av">${esc(inits)}</span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(a.name)}</div><div class="faint" style="font-size:12.5px">${sub.join(' · ')}</div></div><span class="pill" style="background:${rm[2]};color:${rm[1]};font-size:12.5px;font-weight:700;white-space:nowrap">${rm[0]}</span></div>${a.d.notes?`<div style="margin-top:9px;font-size:14px;line-height:1.55;color:#444;background:var(--brand-soft);border-radius:8px;padding:9px 11px;white-space:pre-wrap">${esc(a.d.notes)}</div>`:''}<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="width:auto;padding:6px 11px" onclick='openArchive(${JSON.stringify(a.name)},${a.id})'>Edit</button><button class="btn pri" style="width:auto;padding:6px 11px" onclick='restorePerson(${JSON.stringify(a.name)})'>Restore &amp; rehire</button></div></div>`; }).join('')+`</div>`;
+  h+=`<div id="formerlist">`+archRows.map(a=>{ const rm=rehireMeta[a.d.rehire]||['Rehire — not set','#64748B','#EEF1F4']; const inits=(a.name||'?').split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase(); const sub=[esc(posOf(a.name))]; if(a.d.date)sub.push('left '+esc(a.d.date)); if(a.d.reason)sub.push(esc(a.d.reason)); if(a.d.mobile)sub.push(esc(a.d.mobile)); const fn=esc((a.name+' '+(a.d.reason||'')).toLowerCase()); return `<div class="card" data-fn="${fn}" style="padding:14px 16px;margin-bottom:10px"><div class="row" style="gap:10px"><span class="av">${esc(inits)}</span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(a.name)}</div><div class="faint" style="font-size:12.5px">${sub.join(' · ')}</div></div><span class="pill" style="background:${rm[2]};color:${rm[1]};font-size:12.5px;font-weight:700;white-space:nowrap">${rm[0]}</span></div>${a.d.notes?`<div style="margin-top:9px;font-size:14px;line-height:1.55;color:#444;background:var(--brand-soft);border-radius:8px;padding:9px 11px;white-space:pre-wrap">${esc(a.d.notes)}</div>`:''}<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="width:auto;padding:6px 11px" onclick='openArchive(${_jq(a.name)},${a.id})'>Edit</button><button class="btn pri" style="width:auto;padding:6px 11px" onclick='restorePerson(${_jq(a.name)})'>Restore &amp; rehire</button></div></div>`; }).join('')+`</div>`;
   v.innerHTML=h;
 }
 const ONBOARD_STEPS=['I-9 employment eligibility verified','E-Verify submitted','W-4 tax form signed','State tax form signed','Direct deposit set up','Employee handbook acknowledged','Food handler card on file','Allergen & safety briefing','Uniform & name tag issued','POS login created','Building tour & emergency exits','Shadow a full shift','Join the academy (sign in with the code)','Start the first training track'];
@@ -1458,7 +1470,7 @@ async function vOnboarding(v){
   const dueList=[]; (rh.data||[]).forEach(hh=>{ if(!hh.start_date)return; reviewMilestones(hh.start_date).forEach(m=>{ const due=isoDate(new Date(_d(hh.start_date).getTime()+m.d*864e5)); if(!(revByHire[hh.id]||[]).some(r=>r.milestone===m.k) && due<=todayIso){ dueList.push({hh,m,due}); } }); });
   let h='';
   if(dueList.length){ h+=`<div class="card" style="padding:15px 17px;margin-bottom:18px;background:var(--brand-soft);border-color:var(--brand-line)"><div style="font-weight:600;color:var(--ink);font-size:15.5px;text-transform:none;letter-spacing:-.012em;margin-bottom:9px"><i class="ti ti-bell"></i> Reviews due now</div>`+dueList.slice(0,10).map(x=>`<div class="row" style="padding:6px 0;border-top:1px solid var(--line);align-items:center;gap:8px"><div style="flex:1;font-size:14px"><b>${esc(x.hh.name)}</b> — ${esc(x.m.l)} <span class="faint" style="font-size:12.5px">· due ${_d(x.due).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div><button class="btn pri" style="width:auto;padding:5px 12px" onclick="openReviewMenu(${x.hh.id},'${x.m.k}')">Start</button></div>`).join('')+`</div>`; }
-  h+=`<div class="card" style="padding:16px;margin-bottom:18px"><div style="font-weight:700;margin-bottom:4px">Add a new hire</div><div class="faint" style="font-size:12.5px;margin-bottom:11px">Name + position puts them on the schedule, starts their checklist, and schedules their review milestones. Their full profile lives in <b style="color:var(--brand);cursor:pointer" onclick="state.ctx.ttab='roster';go('team')">Team</b>.</div><div class="row" style="gap:8px;flex-wrap:wrap"><input id="hname" placeholder="Full name" style="flex:1;min-width:150px"/><select id="hpos" style="">${POS_PICK.map(o=>`<option value="${o}"${o==='Team Member'?' selected':''}>${o}</option>`).join('')}</select><input id="hdate" type="date" value="${isoDate(new Date())}" style=""/><button class="btn pri" style="width:auto" onclick="addHire()">Add hire</button></div><div class="faint" style="font-size:12.5px;margin-top:9px">Share your join code so they sign in and start training. Employment paperwork (I-9, W-4) is handled by your onboarding provider.</div></div>`;
+  h+=`<div class="card" style="padding:16px;margin-bottom:18px"><div style="font-weight:700;margin-bottom:4px">Add a new hire</div><div class="faint" style="font-size:12.5px;margin-bottom:11px">Name + position puts them on the schedule, starts their checklist, and schedules their review milestones. Their full profile lives in <b style="color:var(--brand);cursor:pointer" onclick="state.ctx.ttab='roster';go('team')">Team</b>.</div><div class="row" style="gap:8px;flex-wrap:wrap"><input id="hname" placeholder="Full name" style="flex:1;min-width:150px"/><select id="hpos" style="">${POS_PICK.filter(o=>myRank()>=5||(o!=='Owner'&&o!=='GM'&&o!=='General Manager')).map(o=>`<option value="${o}"${o==='Team Member'?' selected':''}>${o}</option>`).join('')}</select><input id="hdate" type="date" value="${isoDate(new Date())}" style=""/><button class="btn pri" style="width:auto" onclick="addHire()">Add hire</button></div><div class="faint" style="font-size:12.5px;margin-top:9px">Share your join code so they sign in and start training. Employment paperwork (I-9, W-4) is handled by your onboarding provider.</div></div>`;
   h+=`<div class="sec">In their track</div>`;
   if(!(rh.data||[]).length) h+=`<div class="card" style="padding:26px;text-align:center"><div class="faint">No one in their track right now. Add a hire above to start a checklist and review schedule.</div></div>`;
   h+=(rh.data||[]).map(hh=>{ const st=byHire[hh.id]||[]; const done=st.filter(s=>s.done).length; const pct=st.length?Math.round(done/st.length*100):0; const pos=posOf(hh.name); const c=POS_COL[pos]||'#94A3B8'; const revs=revByHire[hh.id]||[];
@@ -1482,7 +1494,7 @@ async function vOnboarding(v){
   }).join('');
   v.innerHTML=h;
 }
-window.addHire=async function(){ const name=val('hname'); if(!name)return; const pos=(document.getElementById('hpos')||{}).value||'Team Member'; const ins=await sb.from('hires').insert({name,role:pos,start_date:document.getElementById('hdate').value||null}).select(); if(ins.error){alert(ins.error.message);return;} const hid=ins.data&&ins.data[0]&&ins.data[0].id; if(hid) await sb.from('onboarding_steps').insert(ONBOARD_STEPS.map((l,i)=>({hire_id:hid,label:l,position:i}))); await setPos(name,pos); vOnboarding(document.getElementById('view')); };
+window.addHire=async function(){ const name=val('hname'); if(!name)return; if(window._ahBusy) return; window._ahBusy=true; try{ const pos=(document.getElementById('hpos')||{}).value||'Team Member'; if(myRank()<5 && (pos==='Owner'||pos==='GM'||pos==='General Manager')){ alert('Only the owner can add someone at that level.'); return; } const _onRoster=!!(window._posMap&&window._posMap[name]!=null); const ins=await sb.from('hires').insert({name,role:pos,start_date:document.getElementById('hdate').value||null}).select(); if(ins.error){alert(ins.error.message);return;} const hid=ins.data&&ins.data[0]&&ins.data[0].id; if(hid){ const _st=await sb.from('onboarding_steps').insert(ONBOARD_STEPS.map((l,i)=>({hire_id:hid,label:l,position:i}))); if(_st&&_st.error) alert('The hire was added, but their checklist did not save: '+_st.error.message); } if(!_onRoster) await setPos(name,pos); vOnboarding(document.getElementById('view')); } finally { window._ahBusy=false; } };
 window.addHireDoc=async function(hireId, el){
   const f=el.files&&el.files[0]; if(!f) return;
   el.disabled=true;
@@ -1500,7 +1512,7 @@ window.delHireDoc=async function(id){
   vOnboarding(document.getElementById('view'));
 };
 window.toggleStep=async function(id,done){ await sb.from('onboarding_steps').update({done}).eq('id',id); };
-window.delHire=async function(id){ await sb.from('onboarding_steps').delete().eq('hire_id',id); await sb.from('hires').delete().eq('id',id); vOnboarding(document.getElementById('view')); };
+window.delHire=async function(id){ if(!confirm('Remove this new hire and their whole checklist? This cannot be undone.')) return; await sb.from('onboarding_steps').delete().eq('hire_id',id); await sb.from('hires').delete().eq('id',id); vOnboarding(document.getElementById('view')); };
 /* ---------- New-hire review milestones + self/leadership forms ---------- */
 const REVIEW_DIMS=['Learning the role','Following our standards','Teamwork & attitude','Reliability & showing up'];
 function reviewMilestones(startISO){ const arr=[{k:'w1',d:7,l:'1-week check-in'},{k:'w2',d:14,l:'2-week check-in'},{k:'d30',d:30,l:'30-day review'},{k:'d60',d:60,l:'60-day review'},{k:'d90',d:90,l:'90-day review'}]; if(startISO){ const el=Math.floor((Date.now()-_d(startISO).getTime())/864e5); let dd=270,g=0; while(dd<=el+185 && g++<10){ arr.push({k:'m'+dd,d:dd,l:'Follow-up review'}); dd+=180; } } return arr; }
@@ -1824,7 +1836,7 @@ window.setPreviewRank=function(r){ state.previewRank=+r||1; if(!state.previewLIT
 // Per-person extra-access grants (stored as day_items kind 'usergrant', title=name, detail={pages:[...]}).
 function _grantPageList(){ return ['schedule','today','logbook','rm','team','onboarding','calendar','checklists','lists','recovery','build','sales','saleshist']; }
 function _grantRoster(){ const set={}; (window._profNames||[]).forEach(n=>{ if(n)set[n]=1; }); Object.keys(window._posMap||{}).forEach(n=>{ if(n)set[n]=1; }); return Object.keys(set).filter(n=>typeof isArchived!=='function'||!isArchived(n)).sort(); }
-function _grantListHTML(){ const g=state.grants||{}; const names=Object.keys(g).filter(n=>(g[n]||[]).length); if(!names.length) return '<div class="faint" style="font-size:12.5px">No one has extra access yet.</div>'; return names.sort().map(n=>`<div class="row" style="gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)"><span style="font-weight:600;font-size:14px;flex-shrink:0">${esc(n)}</span><span class="faint" style="font-size:12.5px;flex:1">${g[n].map(p=>esc(PERM_LABELS[p]||p)).join(', ')}</span><span style="color:#B32D2D;cursor:pointer;font-size:12.5px;flex-shrink:0" onclick='removeUserGrant(${JSON.stringify(n)})'>Remove</span></div>`).join(''); }
+function _grantListHTML(){ const g=state.grants||{}; const names=Object.keys(g).filter(n=>(g[n]||[]).length); if(!names.length) return '<div class="faint" style="font-size:12.5px">No one has extra access yet.</div>'; return names.sort().map(n=>`<div class="row" style="gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)"><span style="font-weight:600;font-size:14px;flex-shrink:0">${esc(n)}</span><span class="faint" style="font-size:12.5px;flex:1">${g[n].map(p=>esc(PERM_LABELS[p]||p)).join(', ')}</span><span style="color:#B32D2D;cursor:pointer;font-size:12.5px;flex-shrink:0" onclick='removeUserGrant(${_jq(n)})'>Remove</span></div>`).join(''); }
 window.grantSel=function(){ const who=(document.getElementById('grantWho')||{}).value; const g=(state.grants&&state.grants[who])||[]; document.querySelectorAll('.grantPg').forEach(c=>{ c.checked=g.indexOf(c.value)>=0; }); };
 /* Logins that don't resolve to a roster person. Until they're linked, that person is treated as a
    plain team member no matter what position the owner gave them. */
@@ -1924,15 +1936,17 @@ window.renderPaywall=renderPaywall;
 async function boot(){
   const { data:{ session } } = await sb.auth.getSession();
   { const _rh=(__RECOVERY_HASH||location.hash||''); const _hp=new URLSearchParams(_rh.replace(/^#/,'')); const _qp=new URLSearchParams(__RECOVERY_SEARCH||location.search||'');
-    if(_hp.get('error')||_qp.get('error')){ try{history.replaceState(null,'',location.pathname);}catch(e){} state.user=null; state.settings={academy_name:DEFAULT_NAME,brand_color:DEFAULT_BRAND,logo_url:DEFAULT_LOGO}; try{applyBrand(DEFAULT_BRAND);}catch(e){} state.authMode='reset'; render(); setTimeout(function(){ try{ amsg('That reset link had expired or was already used. Enter your email and we\'ll send a fresh one.','err'); }catch(e){} },60); return; }
+    if(_hp.get('error')||_qp.get('error')){ __RECOVERY_HASH=''; __RECOVERY_SEARCH=''; try{history.replaceState(null,'',location.pathname);}catch(e){} state.user=null; state.settings={academy_name:DEFAULT_NAME,brand_color:DEFAULT_BRAND,logo_url:DEFAULT_LOGO}; try{applyBrand(DEFAULT_BRAND);}catch(e){} state.authMode='reset'; render(); setTimeout(function(){ try{ amsg('That reset link had expired or was already used. Enter your email and we\'ll send a fresh one.','err'); }catch(e){} },60); return; }
     const _at=_hp.get('access_token'), _rt=_hp.get('refresh_token'), _tp=_hp.get('type'), _code=_qp.get('code');
     if((_tp==='recovery' && _at) || state.recovery){ if(_at){ try{ await sb.auth.setSession({access_token:_at, refresh_token:_rt||''}); }catch(e){} } state.recovery=true; try{history.replaceState(null,'',location.pathname);}catch(e){} renderSetPassword(); return; }
     if(_code){ try{ const _ex=await sb.auth.exchangeCodeForSession(_code); if(_ex && !_ex.error){ state.recovery=true; try{history.replaceState(null,'',location.pathname);}catch(e){} renderSetPassword(); return; } }catch(e){} } }
   if(!session){ state.user=null; state.settings={academy_name:DEFAULT_NAME,brand_color:DEFAULT_BRAND,logo_url:DEFAULT_LOGO}; try{applyBrand(DEFAULT_BRAND);}catch(e){} try{ const _jc=new URLSearchParams(location.search).get('join'); if(_jc){ state.authMode='up'; state._joinPrefill=_jc; } }catch(e){} render(); return; }
   state.user = session.user; state.busy=false;
+  window._profileLoadFailed=false;
   await ensureProfile();
+  if(window._profileLoadFailed){ root.innerHTML='<div class="auth"><div class="box" style="text-align:center"><h1>Can\u2019t connect</h1><p class="sub">The app could not reach the server. Nothing is lost. Check your signal and try again.</p><button class="btn pri full" onclick="location.reload()">Try again</button></div></div>'; return; }
   if(!state.profile || !state.profile.tenant_id){
-    if(window._pendingJoin){ const _c=window._pendingJoin; window._pendingJoin=null; const _r=await sb.rpc('join_restaurant',{p_code:_c}); if(_r&&!_r.error){ state.profile=null; await ensureProfile(); } }
+    if(window._pendingJoin){ const _c=window._pendingJoin; window._pendingJoin=null; const _r=await sb.rpc('join_restaurant',{p_code:_c}); if(_r&&!_r.error){ state.profile=null; await ensureProfile(); } else { state._joinPrefill=_c; window._joinFailMsg='That join code did not work'+((_r&&_r.error&&_r.error.message)?' ('+_r.error.message+')':'')+'. Check it with your manager and try again.'; } }
     if(!state.profile || !state.profile.tenant_id){ renderNewRestaurant(); return; }
   }
   /* Settings, positions and the whole Academy library were fetched one after another
@@ -1961,6 +1975,9 @@ async function boot(){
   try{
     const _p=state.profile;
     if(_p && _p.name && _p.role!=='admin' && !rosterKeyFor(_p.name) && !((window._acctLink||{})[_p.id])){
+      const _chk=await sb.from('day_items').select('id').eq('kind','pos').limit(1);
+      const _mine=await sb.from('day_items').select('id').eq('kind','pos').eq('title',_p.name).limit(1);
+      if(_chk.error || _mine.error || !(_chk.data||[]).length && Object.keys(window._posMap||{}).length || (_mine.data||[]).length) throw new Error('skip');
       const _ins=await sb.from('day_items').insert({kind:'pos',title:_p.name,detail:'Unassigned',on_date:null,created_by:state.user.id});
       if(!(_ins&&_ins.error)) await loadPositions();
     }
@@ -1985,6 +2002,7 @@ async function boot(){
     if((np==='lesson'||np==='track') && !(nc.tid && state.tracks.find(t=>t.id===nc.tid))){ np='home'; nc={}; }
     state.page=np; state.ctx=nc;
   }
+  state._booted=true;
   render();
   try{ updateBillingBanner(); }catch(e){}
   /* Everyone who signs up gives Supabase an email address -- that is how auth works -- but

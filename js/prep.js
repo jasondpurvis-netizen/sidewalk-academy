@@ -135,6 +135,7 @@ function prepPlan(H,cfg,counts,made,iso){
   lines.forEach(L=>{
     const kids=lines.filter(k=>k.item.madeFrom===L.item.id && k.make>0); if(!kids.length) return;
     L.forFlavours=kids.reduce((a,k)=>a+k.make,0);
+    if(L.uncounted) return;   // nobody has counted the base yet: do not tell them to make a full batch on a guess
     const step=+L.item.batch||1; const base=L.have<L.need?L.full:L.need;
     L.make=Math.max(0,Math.ceil((base+L.forFlavours-L.have)/step-0.02)*step);
   });
@@ -263,14 +264,20 @@ window.prepCount=async function(id,el){
   const r=await sb.from('day_items').insert({kind:'prepcount',title:id,on_date:null,detail:JSON.stringify(rec),created_by:state.user.id}).select('id').single();
   if(r.error){ el.disabled=false; alert('That count was not saved.\n\n'+r.error.message); return; }
   P.counts.push({n:r.data.id,item:id,date:rec.date,qty:rec.qty,by:rec.by});
+  /* Redrawing here threw away whatever was being typed in the next box. If somebody has
+     already moved on to another count, wait until they leave it. */
+  const _ae=document.activeElement;
+  if(_ae && _ae!==el && _ae.tagName==='INPUT' && document.getElementById('view') && document.getElementById('view').contains(_ae)){ el.disabled=false; window._prepRedrawDue=true; _ae.addEventListener('blur',function(){ setTimeout(function(){ const a=document.activeElement; if(window._prepRedrawDue && !(a&&a.tagName==='INPUT'&&a!==document.body&&state.page==='prep'&&document.getElementById('view').contains(a))){ window._prepRedrawDue=false; if(state.page==='prep'){ const y=window.scrollY; prepDraw(); window.scrollTo(0,y); } } },350); },{once:true}); return; }
   const y=window.scrollY; prepDraw(); window.scrollTo(0,y);
 };
 window.prepMade=async function(id){
   const P=window._prep, L=(P.lines||[]).find(x=>x.item.id===id); if(!L||!L.make) return;
   if((P.made||[]).some(m=>m.item===id&&m.date===L.iso)) return;
+  window._pmBusy=window._pmBusy||{}; if(window._pmBusy[id]) return; window._pmBusy[id]=true;
   const kept=L.make-(L.forFlavours||0); // plain that went into a flavour is not plain on the shelf
   const rec={date:L.iso,qty:Math.max(0,kept),by:((state.profile||{}).name||'').split(' ')[0]};
   const r=await sb.from('day_items').insert({kind:'prepmade',title:id,on_date:null,detail:JSON.stringify(rec),created_by:state.user.id}).select('id').single();
+  window._pmBusy[id]=false;
   if(r.error){ alert('That was not saved.\n\n'+r.error.message); return; }
   P.made.push({n:r.data.id,item:id,date:rec.date,qty:rec.qty,by:rec.by});
   const y=window.scrollY; prepDraw(); window.scrollTo(0,y);
