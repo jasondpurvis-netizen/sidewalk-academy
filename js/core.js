@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-22-2';
+const BUILD = '2026-12-22-3';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -690,10 +690,10 @@ function myRosterName(){
   if(lk==='__none__') return p.name||'';  // they said they're not on the roster; stop asking
   return rosterKeyFor(p.name||'')||(p.name||'');
 }
-function myRank(){ if(state.previewLIT) return state.previewRank||1; if(state.profile&&state.profile.role==='admin') return 5; const pos=(window._posMap&&window._posMap[myRosterName()])||''; if(pos==='Owner')return 5; if(pos==='GM'||pos==='General Manager')return 4; if(pos==='Manager'||pos==='Asst. Manager'||pos==='Assistant Manager')return 3; if(pos==='Supervisor')return 2; return 1; }
+function myRank(){ if(state.previewLIT) return state.previewRank||1; if(state.profile&&state.profile.role==='admin') return 5; /* Rank comes from the link an owner made, never from the name typed at sign-up. The database uses the same rule. */ const _lk=(window._acctLink&&state.profile&&state.profile.id)?window._acctLink[state.profile.id]:null; const pos=(_lk&&_lk!=='__none__'&&window._posMap&&window._posMap[_lk])||''; if(pos==='Owner')return 5; if(pos==='GM'||pos==='General Manager')return 4; if(pos==='Manager'||pos==='Asst. Manager'||pos==='Assistant Manager')return 3; if(pos==='Supervisor')return 2; return 1; }
 function permOf(page){ const o=state.perms&&state.perms[page]; return (o&&+o)||PERM_DEFAULT[page]||1; }
 // Per-person "extra access" — lets a specific person (e.g. a scheduler who's still a team member) into an area beyond their role. Ignored while previewing as a Leader in Training.
-function hasGrant(page){ if(state.previewLIT)return false; const nm=myRosterName(); const g=nm&&state.grants&&state.grants[nm]; return !!(g&&g.indexOf(page)>=0); }
+function hasGrant(page){ if(state.previewLIT)return false; const _lk=(window._acctLink&&state.profile&&state.profile.id)?window._acctLink[state.profile.id]:null; const nm=(_lk&&_lk!=='__none__')?_lk:''; const g=nm&&state.grants&&state.grants[nm]; return !!(g&&g.indexOf(page)>=0); }
 function canSee(page){ return myRank()>=permOf(page)||hasGrant(page); }
 /* These three were declared inside renderApp(), so nothing outside that function
    could see them. The page header quietly fell back to a generic dot on every

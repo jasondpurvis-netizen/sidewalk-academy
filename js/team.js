@@ -1696,7 +1696,7 @@ async function vSettings(v){
   v.innerHTML='<div class="muted">Loading\u2026</div>';
   try{ await loadSettings(); }catch(e){}
   const s=state.settings||{};
-  try{ const _rpf=await sb.from('profiles').select('name'); window._profNames=(_rpf.data||[]).map(p=>p.name).filter(Boolean); }catch(e){} // grant picker lists real login accounts so a grant keys to the right person
+  try{ const _rpf=await sb.from('profiles').select('id,name,role'); window._logins=(_rpf.data||[]); window._profNames=(_rpf.data||[]).map(p=>p.name).filter(Boolean); }catch(e){} // grant picker lists real login accounts so a grant keys to the right person
   const _sx=`<!--SEC:shop--><div class="card" style="padding:22px;max-width:480px">
     <div style="margin-bottom:18px"><label style="display:block;font-size:14px;font-weight:600;margin-bottom:6px">What your team calls the training programme</label><input id="setname" type="text" value="${esc(s.academy_name||'')}" style="width:100%"/></div>
     <div style="margin-bottom:18px"><label style="display:block;font-size:14px;font-weight:600;margin-bottom:6px">Brand color</label><div class="row" style="gap:11px"><input id="setcolor" type="color" value="${s.brand_color||DEFAULT_BRAND}" style="width:54px;height:38px;cursor:pointer"/><span class="muted" style="font-size:14px">Pick your restaurant's color — the app matches it instantly.</span></div></div>
@@ -1752,7 +1752,7 @@ async function vSettings(v){
     <div style="margin-bottom:18px"><label style="display:block;font-size:14px;font-weight:600;margin-bottom:6px">Open floor — earliest start</label><input id="setfloor" type="time" value="${esc(s.open_floor||'05:30')}" style=""/><div class="faint" style="font-size:12.5px;margin-top:5px">The earliest anyone can be scheduled to start — the draft won't place a shift before this.</div></div>
     <div class="row"><button class="btn pri" style="width:auto" onclick="saveScheduleRules()">Save</button><span class="muted" id="schrulemsg" style="font-size:14px;margin-left:10px"></span></div></div>
   <!--SEC:access--><div class="card" style="padding:22px;max-width:520px;margin-top:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Access &amp; permissions</div><div class="faint" style="font-size:12.5px;margin-bottom:12px">Set the minimum role that can open each area. Owners always see everything. A person's role comes from their position on the team — Owner, Manager, Supervisor, or everyone else counts as Team member.</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="color:var(--muted)"><th style="text-align:left;padding:5px 8px">Area</th><th style="text-align:left;padding:5px 8px">Who can open it</th></tr></thead><tbody>${Object.keys(PERM_LABELS).map(pg=>`<tr style="border-top:1px solid var(--line)"><td style="padding:7px 8px;font-weight:600">${esc(PERM_LABELS[pg])}</td><td style="padding:7px 8px"><select class="permSel" data-pg="${pg}" onchange="savePerms()" style="">${[5,4,3,2,1].map(r=>`<option value="${r}"${permOf(pg)===r?' selected':''}>${ROLE_LABELS[r]}${r===1?' (everyone)':(r===5?' only':' and up')}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div><div style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px"><div class="row" style="gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:14px;font-weight:600;flex:1;min-width:180px">Team members' schedule view</span><select id="teamViewSel" onchange="savePerms()" style=""><option value="team"${(!state.perms||state.perms._teamView!=='own')?' selected':''}>Whole team schedule (standard)</option><option value="own"${(state.perms&&state.perms._teamView==='own')?' selected':''}>Only their own shifts</option></select></div><div class="faint" style="font-size:12.5px;margin-top:5px">Supervisors and up always see the whole roster. This only changes what a Team member sees.</div></div><div class="row" style="margin-top:14px"><button class="btn pri" style="width:auto" onclick="savePerms()">Save access levels</button><span class="muted" id="permsg" style="font-size:14px;margin-left:10px"></span></div></div>
-  <div class="card" style="padding:22px;max-width:520px;margin-top:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Give one person extra access</div><div class="faint" style="font-size:12.5px;margin-bottom:12px">On top of their role, let a specific person into one or more areas &mdash; like a scheduler who's still a team member. Pick the person, check the areas, Save. (Owners already see everything.)</div><div id="grantList" style="margin-bottom:14px">${_grantListHTML()}</div><div class="faint" style="font-size:12.5px;font-weight:700;margin-bottom:5px">Person</div><select id="grantWho" onchange="grantSel()" style="width:100%;max-width:300px;margin-bottom:14px">${_grantRoster().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select><div class="faint" style="font-size:12.5px;font-weight:700;margin-bottom:6px">Extra areas they can open</div><div id="grantPages" style="display:flex;flex-wrap:wrap;gap:13px;margin-bottom:14px">${_grantPageList().map(pg=>`<label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" class="grantPg" value="${pg}"/> ${esc(PERM_LABELS[pg]||pg)}</label>`).join('')}</div><div class="row"><button class="btn pri" style="width:auto" onclick="saveUserGrant()">Save this person's access</button><span class="muted" id="grantMsg" style="font-size:14px;margin-left:10px"></span></div></div>`;
+  <div class="card" style="padding:22px;max-width:520px;margin-top:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Give one person extra access</div><div class="faint" style="font-size:12.5px;margin-bottom:12px">On top of their role, let a specific person into one or more areas &mdash; like a scheduler who's still a team member. Pick the person, check the areas, Save. (Owners already see everything.)</div><div id="grantList" style="margin-bottom:14px">${_grantListHTML()}</div><div class="faint" style="font-size:12.5px;font-weight:700;margin-bottom:5px">Person</div><select id="grantWho" onchange="grantSel()" style="width:100%;max-width:300px;margin-bottom:14px">${_grantRoster().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select><div class="faint" style="font-size:12.5px;font-weight:700;margin-bottom:6px">Extra areas they can open</div><div id="grantPages" style="display:flex;flex-wrap:wrap;gap:13px;margin-bottom:14px">${_grantPageList().map(pg=>`<label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" class="grantPg" value="${pg}"/> ${esc(PERM_LABELS[pg]||pg)}</label>`).join('')}</div><div class="row"><button class="btn pri" style="width:auto" onclick="saveUserGrant()">Save this person's access</button><span class="muted" id="grantMsg" style="font-size:14px;margin-left:10px"></span></div></div>${_loginsCardHTML()}`;
   /* Settings was one scroll holding five unrelated jobs, three Save buttons and a wall of
      dropdowns. The markup was fine; the problem was that nothing told you which job you
      were doing. Same blocks, split into three, behind the tile pattern the Academy uses. */
@@ -1843,6 +1843,55 @@ window.grantSel=function(){ const who=(document.getElementById('grantWho')||{}).
 /* Deliberately NOT here: any screen that lets a person pick which roster entry they are.
    That would let anyone with the join code claim to be the GM and grant themselves leadership access.
    A person's position is set by the owner on the Team page, and nowhere else. */
+/* Logins: the owner's screen for saying which login is which roster person, and for
+   taking a login out of the restaurant.
+
+   The database decides rank from this link and nothing else. It used to be decided by
+   matching the name somebody typed at sign-up to a name on the roster, so anyone with the
+   join code could sign up as the GM. A login that is not linked here is a team member, to
+   the app and to the database, whatever its name says. Owners are owners by role and need
+   no link. */
+function _loginsCardHTML(){
+  if(!(state.profile&&state.profile.role==='admin')) return '';
+  const me=state.profile.id; const links=window._acctLink||{};
+  const roster=Object.keys(window._posMap||{}).filter(n=>n&&(typeof isArchived!=='function'||!isArchived(n))).sort();
+  const rows=(window._logins||[]).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))).map(function(p){
+    const lk=links[p.id]&&links[p.id]!=='__none__'?links[p.id]:'';
+    const owner=p.role==='admin';
+    const pos=owner?'Owner \u2014 full access':(lk?((window._posMap||{})[lk]||'Unassigned'):'Team member \u2014 not linked');
+    const sel=owner?'':`<select onchange='loginLink(${_jq(p.id)},this)' style="width:100%;max-width:240px;margin-top:6px"><option value="">Not linked</option>${roster.map(n=>`<option value="${esc(n)}"${n===lk?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
+    const rm=(owner||p.id===me)?'':`<span style="color:#B32D2D;cursor:pointer;font-size:12.5px;flex-shrink:0" onclick='loginRemove(${_jq(p.id)},${_jq(p.name||'')})'>Remove login</span>`;
+    return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px;align-items:baseline"><span style="font-weight:600;font-size:14px;flex:1;min-width:0">${esc(p.name||'(no name)')}${p.id===me?' <span class="faint" style="font-weight:400">(you)</span>':''}</span>${rm}</div><div class="faint" style="font-size:12.5px;margin-top:2px">${esc(pos)}</div>${sel}</div>`;
+  }).join('');
+  return `<div class="card" style="padding:22px;max-width:520px;margin-top:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Logins</div><div class="faint" style="font-size:12.5px;margin-bottom:10px;line-height:1.5">Everyone who can sign in. Link a login to the person on your roster to give it that person's position. A login that isn't linked is a team member. Remove a login when someone leaves, then change your join code.</div><div id="loginList">${rows||'<div class="faint" style="font-size:12.5px">No logins yet.</div>'}</div><div class="muted" id="loginMsg" style="font-size:14px;margin-top:10px"></div></div>`;
+}
+function _loginsRedraw(msg,bad){ const c=document.getElementById('loginList'); if(c&&c.parentNode){ const t=document.createElement('div'); t.innerHTML=_loginsCardHTML(); const n=t.firstChild; if(n) c.parentNode.replaceWith(n); } const m=document.getElementById('loginMsg'); if(m){ m.style.color=bad?'#B32D2D':''; m.textContent=msg||''; } }
+window.loginLink=async function(pid,el){
+  if(!pid||window._loginBusy) return; window._loginBusy=true;
+  const name=(el&&el.value)||'';
+  try{
+    const d=await sb.from('day_items').delete().eq('kind','acctlink').eq('title',pid);
+    if(d.error) throw d.error;
+    if(name){ const r=await sb.from('day_items').insert({kind:'acctlink',title:pid,on_date:null,detail:name,created_by:state.user.id}); if(r.error) throw r.error; }
+    if(!window._acctLink) window._acctLink={};
+    if(name) window._acctLink[pid]=name; else delete window._acctLink[pid];
+    _loginsRedraw(name?'Linked.':'Unlinked.');
+  }catch(e){ _loginsRedraw('Not saved \u2014 '+((e&&e.message)||'try again'),true); }
+  window._loginBusy=false;
+};
+window.loginRemove=async function(pid,name){
+  if(!pid||window._loginBusy) return;
+  if(!confirm('Remove '+(name||'this login')+' from your restaurant? They will no longer be able to open anything here. Change your join code afterwards so they cannot rejoin.')) return;
+  window._loginBusy=true;
+  try{
+    const r=await sb.rpc('remove_member',{p_user:pid});
+    if(r.error) throw r.error;
+    window._logins=(window._logins||[]).filter(p=>p.id!==pid); if(window._acctLink) delete window._acctLink[pid];
+    window._profNames=(window._logins||[]).map(p=>p.name).filter(Boolean);
+    _loginsRedraw('Removed.');
+  }catch(e){ _loginsRedraw('Not removed \u2014 '+((e&&e.message)||'try again'),true); }
+  window._loginBusy=false;
+};
 window.linkAccount=async function(pid,rosterName){
   if(!pid) return;
   await sb.from('day_items').delete().eq('kind','acctlink').eq('title',pid);
