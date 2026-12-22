@@ -1,0 +1,5 @@
+# Keep the repo's internal files off the public site.
+/db/* / 302
+/STAGING.md / 302
+/README.md / 302
+/bump.sh / 302
