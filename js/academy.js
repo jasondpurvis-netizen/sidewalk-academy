@@ -237,7 +237,7 @@ async function vCommunity(v){
      so a restaurant with fifteen does not get a wall of them. */
   const CH_MAX=8, _chMore=!!window._chanMore;
   const _shown=(visible.length>CH_MAX && !_chMore) ? visible.slice(0,CH_MAX) : visible;
-  let h=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:${isAdmin?'11px':'18px'}">`+_shown.map(c=>{ const on=ch===c.id; const u=unreadOf(c.id); const bdg=(u&&!on)?`<span style="background:var(--accent);color:#3A2B00;border-radius:999px;font-size:11.5px;font-weight:800;padding:1px 6px;margin-left:5px">${u>9?'9+':u}</span>`:''; const ic=c.icon||'ti-hash'; return `<button onclick="go('community',{ch:'${c.id}'})" style="display:inline-flex;align-items:center;gap:7px;padding:9px 16px;flex-shrink:0;border-radius:999px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;border:1px solid ${on?'transparent':'var(--line2)'};${on?'background:linear-gradient(135deg,var(--tealmid),var(--tealdark));color:#fff;box-shadow:0 6px 15px rgba(46,125,138,.32)':'background:var(--card);color:var(--ink)'}"><i class="ti ${ic}" style="font-size:15.5px"></i>${esc(c.label)}${bdg}</button>`; }).join('')
+  let h=`<div class="chanrow" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:${isAdmin?'11px':'18px'}">`+_shown.map(c=>{ const on=ch===c.id; const u=unreadOf(c.id); const bdg=(u&&!on)?`<span style="background:var(--accent);color:#3A2B00;border-radius:999px;font-size:11.5px;font-weight:800;padding:1px 6px;margin-left:5px">${u>9?'9+':u}</span>`:''; const ic=c.icon||'ti-hash'; return `<button onclick="go('community',{ch:'${c.id}'})" style="display:inline-flex;align-items:center;gap:7px;padding:9px 16px;flex-shrink:0;border-radius:999px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;border:1px solid ${on?'transparent':'var(--line2)'};${on?'background:linear-gradient(135deg,var(--tealmid),var(--tealdark));color:#fff;box-shadow:0 6px 15px rgba(46,125,138,.32)':'background:var(--card);color:var(--ink)'}"><i class="ti ${ic}" style="font-size:15.5px"></i>${esc(c.label)}${bdg}</button>`; }).join('')
     +(visible.length>CH_MAX?`<button onclick="chanMore()" style="display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border-radius:999px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;border:1px dashed var(--line2);background:var(--card);color:var(--muted)"><i class="ti ti-${_chMore?'chevron-up':'dots'}" style="font-size:15.5px"></i>${_chMore?'Show fewer':(visible.length-CH_MAX)+' more'}</button>`:'')
     +`</div>`
     +(isAdmin?`<div class="row" style="gap:16px;margin-bottom:18px;font-size:13px"><span style="color:var(--brand);cursor:pointer;font-weight:600" onclick="manageChannels()"><i class="ti ti-settings"></i> Manage channels</span><span style="color:var(--brand);cursor:pointer;font-weight:600" onclick="importChats()"><i class="ti ti-upload"></i> Import an old chat</span></div>`:'');
@@ -405,6 +405,7 @@ function _qty(n){
 function _unitLbl(u,q){
   if(!u) return '';
   const w=String(u).toLowerCase().replace(/_/g,' ');
+  if(w==='each') return w;                      /* "120 eachs" is not a word */
   const one=Math.abs(Number(q)-1)<0.001;
   return one ? w : (w.endsWith('s')?w:w+'s');
 }

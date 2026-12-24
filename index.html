@@ -23,9 +23,9 @@
      onto black -- which is the other half of how a teal icon arrived looking black.
      A restaurant with its own logo still gets it: the script below replaces these once
      the page knows whose restaurant it is. -->
-<link rel="apple-touch-icon" id="lAppIcon" sizes="180x180" href="/icons/2026-12-24-10/touch-180.png" />
-<link rel="icon" id="lFavicon" type="image/png" sizes="32x32" href="/icons/2026-12-24-10/icon-32.png" />
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/2026-12-24-10/icon-192.png" />
+<link rel="apple-touch-icon" id="lAppIcon" sizes="180x180" href="/icons/2026-12-24-11/touch-180.png" />
+<link rel="icon" id="lFavicon" type="image/png" sizes="32x32" href="/icons/2026-12-24-11/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/2026-12-24-11/icon-192.png" />
 <link rel="manifest" id="lManifest" href="/manifest.webmanifest" />
 <!-- Every screen's first act is to ask Supabase a question, and that first request was
      paying for DNS and a TLS handshake before it could even be sent -- a few hundred
@@ -172,6 +172,10 @@
     .wrap,.top{padding-left:16px;padding-right:16px} .top{padding-top:16px}
     .wrap{max-width:100%!important}
     #pagehero:has(.pband){padding-left:16px;padding-right:16px}
+  /* Messages channels: one row you swipe, not four rows stacked above the first post. */
+  .chanrow{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+  .chanrow::-webkit-scrollbar{display:none}
+  .chanrow>*{flex:none;white-space:nowrap}
     #pagehero:empty{padding:0}
     .mvtext{font-size:15.5px!important;line-height:1.32!important}
     .lesson-grid{flex-direction:column} .lesson-rail{width:100%;position:static;order:-1}
@@ -445,13 +449,13 @@
      did another, and the two devices disagreed with no way to tell why. A new query string
      is a new URL, so a stale copy cannot answer for it. Bump it with BUILD on every
      release. -->
-<script src="js/core.js?v=2026-12-24-10"></script>
-<script src="js/academy.js?v=2026-12-24-10"></script>
-<script src="js/community.js?v=2026-12-24-10"></script>
-<script src="js/lists.js?v=2026-12-24-10"></script>
-<script src="js/today.js?v=2026-12-24-10"></script>
-<script src="js/schedule.js?v=2026-12-24-10"></script>
-<script src="js/prep.js?v=2026-12-24-10"></script>
-<script src="js/team.js?v=2026-12-24-10"></script>
+<script src="js/core.js?v=2026-12-24-11"></script>
+<script src="js/academy.js?v=2026-12-24-11"></script>
+<script src="js/community.js?v=2026-12-24-11"></script>
+<script src="js/lists.js?v=2026-12-24-11"></script>
+<script src="js/today.js?v=2026-12-24-11"></script>
+<script src="js/schedule.js?v=2026-12-24-11"></script>
+<script src="js/prep.js?v=2026-12-24-11"></script>
+<script src="js/team.js?v=2026-12-24-11"></script>
 </body>
 </html>

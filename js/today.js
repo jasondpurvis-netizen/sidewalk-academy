@@ -11,6 +11,9 @@ function shiftHours(s){ const a=parseClock(s.start_time),b=parseClock(s.end_time
 function fmtClock(t){ const v=parseClock(t); if(v==null)return esc(t||''); let hh=Math.floor(v),mm=Math.round((v-hh)*60); const ap=hh>=12?'p':'a'; let h12=hh%12||12; return h12+(mm?':'+String(mm).padStart(2,'0'):'')+ap; }
 function money(n){ return '$'+(Math.round(n*100)/100).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 async function vSchedule(v){
+  /* Out of the menu is not the same as closed: a saved link or an old notification still
+     opened this for anyone. Same rule as every other page -- no access, back to Today. */
+  if(!canSee('schedule')){ go('today'); return; }
   const isAdmin=state.profile&&state.profile.role==='admin';
   let stab=state.ctx.stab||'schedule';   // reassigned below when an old availability/timeoff link arrives
   setTitle('Operations','Scheduling, team & the daily log — one place');
