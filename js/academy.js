@@ -535,6 +535,19 @@ function _renderOneRecipe(v,o){
   } else {
     h+=`<div style="padding:8px 24px 24px" class="muted">MarginEdge has no ingredients listed for this one.</div>`;
   }
+  /* The prep steps written in MarginEdge. A list of ingredients tells you what goes in,
+     not what to do with it -- the steps are the half a new hire actually needs. */
+  const steps=(d.steps||[]).filter(x=>x&&String(x).trim());
+  if(steps.length){
+    h+=`<div style="padding:4px 24px 24px">
+      <div style="font-family:inherit;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:600;padding-bottom:8px;border-bottom:1px solid var(--line)">How to make it</div>`;
+    steps.forEach((x,k)=>{
+      h+=`<div style="display:flex;gap:14px;align-items:flex-start;padding:13px 0;${k<steps.length-1?'border-bottom:1px solid var(--line)':''}">
+        <div style="width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${k+1}</div>
+        <div style="flex:1;min-width:0;font-size:16px;line-height:1.5;white-space:pre-wrap">${esc(String(x).trim())}</div></div>`;
+    });
+    h+=`</div>`;
+  }
   h+=`</div>`;
   v.innerHTML=h;
 }
@@ -599,11 +612,12 @@ window.recipesImport=async function(){
 
   const ex=await sb.from('day_items').select('id,detail').eq('kind','recipe');
   const seen={};
-  (ex.data||[]).forEach(row=>{ try{ const d=JSON.parse(row.detail||'{}'); if(d.rid) seen[d.rid]=row.id; }catch(e){} });
+  const keptSteps={};   // the export files carry no prep steps, so a refresh must not wipe the ones already here
+  (ex.data||[]).forEach(row=>{ try{ const d=JSON.parse(row.detail||'{}'); if(d.rid){ seen[d.rid]=row.id; if(d.steps&&d.steps.length) keptSteps[d.rid]=d.steps; } }catch(e){} });
 
   const pack=r=>JSON.stringify({
     rid:r.recipeId, type:r.recipeTypeName||'Other', cat:r.recipeCategoryType,
-    yield:r.yieldQuantity, unit:r.unit, inactive:!!r.isInactive, ing:byRecipe[r.recipeId]||[] });
+    yield:r.yieldQuantity, unit:r.unit, inactive:!!r.isInactive, ing:byRecipe[r.recipeId]||[], steps:keptSteps[r.recipeId]||undefined });
 
   const toAdd=[], toUpd=[];
   recs.forEach(r=>{
