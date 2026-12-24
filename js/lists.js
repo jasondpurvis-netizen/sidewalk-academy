@@ -1,7 +1,7 @@
 
 async function vLists(v){
   if(!canSee('lists')){ go('home'); return; }
-  setTitle('Checklists','Running lists your team keeps — supplies, prep, whatever you need');
+  setTitle('Supply lists','Running lists your team keeps — supplies, orders, whatever you need');
   v.innerHTML='<div class="waiting"><i></i><i></i><i></i></div>';
   const isAdmin=(typeof myRank==='function')?myRank()>=3:false;
   const [rl,rit]=await Promise.all([ sb.from('day_items').select('*').eq('kind','list').order('created_at'), sb.from('day_items').select('*').eq('kind','listitem').order('created_at') ]);
@@ -262,7 +262,7 @@ async function vToday(v){
      cleaning task is a checklist -- which is the same duplication that made pay rates
      and availability live in two places. Today points at them instead of repeating them. */
   h+=`<div class="row" style="gap:9px;flex-wrap:wrap;margin-top:4px">
-    <button class="btn" style="width:auto" onclick="go('lists')"><i class="ti ti-list-details"></i> Checklists</button>
+    <button class="btn" style="width:auto" onclick="go('lists')"><i class="ti ti-list-details"></i> Supply lists</button>
     <button class="btn" style="width:auto" onclick="go('logbook')"><i class="ti ti-clipboard-check"></i> Shift log</button>
     <button class="btn" style="width:auto" onclick="go('rm')"><i class="ti ti-tool"></i> Fix-it list</button>
   </div>`;
