@@ -567,6 +567,7 @@ h+=`<div class="board"><div class="board-grid"><div class="bh bh-team">Team</div
   var _oldBoard=v.querySelector('.board'); var _sx=_oldBoard?_oldBoard.scrollLeft:0;
   v.innerHTML=h;
   try{ var _nb=v.querySelector('.board'); if(_nb&&_sx) _nb.scrollLeft=_sx; if(_sy) window.scrollTo(0,_sy); }catch(e){}
+  if(isAdmin){ try{ renderLearned(isoDate(weekStart(state.ctx.wk?wkDate(state.ctx.wk):new Date()))); }catch(e){} }
   if(isAdmin){ try{ if(!localStorage.getItem('sw_schedtour')) setTimeout(function(){ if(document.getElementById('schAutoDraft')) window.startSchedTour(); },700); }catch(e){} }
 }
 window.schToggleSetup=function(){ const b=document.getElementById('schSetup'); if(!b)return; const open=b.style.display==='none'; b.style.display=open?'block':'none'; try{localStorage.setItem('sch_setup_open',open?'1':'0');}catch(e){} const c=document.getElementById('schSetupChev'); if(c)c.className='ti ti-chevron-'+(open?'up':'down'); };
@@ -848,6 +849,9 @@ window.autoDraft=async function(opts){
   opts=opts||{};
   const base=opts.week?wkDate(opts.week):(state.ctx.wk?wkDate(state.ctx.wk):weekStart(new Date()));
   const ws=weekStart(base); const isoDays=[...Array(7)].map((_,i)=>{ const d=new Date(ws); d.setDate(d.getDate()+i); return isoDate(d); });
+  /* What past schedules show about each person fills any rule the owner left blank (see learnFromHistory). */
+  let _learn=null; try{ _learn=await learnFromHistory(isoDays[0]); }catch(e){ _learn=null; }
+  const profileOf=n=>mergeLearned(n,_learn);
   // Coverage rules (owner-set): store hours + people/openers/closers per day
   const rcov=await sb.from('day_items').select('detail').eq('kind','covrules').order('id',{ascending:false}).limit(1).maybeSingle();
   let cov={days:{},shiftLen:8,matrix:null,minLen:4,maxLen:8,roleReqs:[],blackouts:[]}; let requireLeaderCoverage=true; try{ const cd=JSON.parse((rcov.data&&rcov.data.detail)||'{}'); cov={days:cd.days||{}, shiftLen:+(cd.shiftLen)||8, matrix:(cd.matrix&&cd.matrix.blocks&&cd.matrix.blocks.length)?cd.matrix:null, minLen:+(cd.minLen)||4, maxLen:+(cd.maxLen)||8, targetPct:+(cd.targetPct)||0, burdenPct:+(cd.burdenPct)||0, roleReqs:Array.isArray(cd.roleReqs)?cd.roleReqs:[], blackouts:Array.isArray(cd.blackouts)?cd.blackouts:[]}; if(cd.requireLeader===false) requireLeaderCoverage=false; }catch(e){}
@@ -2041,3 +2045,146 @@ async function vTeam(v){
   if(tab==='certs'){ teamCerts(body); return; }
   teamRoster(body);
 }
+/* ===== Learning from past schedules =====================================================
+   Nobody keeps a rules form up to date, and what they do type in goes stale. The schedules a
+   restaurant has already run say more: who the core people are, which days they work, when
+   they start, who opens. Auto-draft reads the last LEARN_WEEKS weeks of shifts and uses that
+   wherever the owner has not set a rule of their own. An owner's own rule always wins.
+   Works for any restaurant: it only needs shifts in this app, built here or brought in from
+   a file (importPastSchedules below). */
+const LEARN_WEEKS=9;
+async function learnFromHistory(wsIso){
+  const ws=new Date(wsIso+'T00:00'); const f=new Date(ws); f.setDate(f.getDate()-7*LEARN_WEEKS); const t=new Date(ws); t.setDate(t.getDate()-1);
+  const from=isoDate(f), to=isoDate(t); let rows=[];
+  for(let p=0;p<8;p++){ const r=await sb.from('shifts').select('person_name,on_date,start_time,end_time').gte('on_date',from).lte('on_date',to).order('id').range(p*1000,p*1000+999); if(r.error) throw r.error; rows=rows.concat(r.data||[]); if(!r.data||r.data.length<1000) break; }
+  return learnFromRows(rows,from,to);
+}
+function learnFromRows(rows,from,to){
+  const H=t=>{ const m=/^(\d{1,2}):(\d{2})/.exec(t||''); return m?(+m[1]+ +m[2]/60):null; };
+  const wkOf=iso=>{ const d=new Date(iso+'T00:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); return isoDate(d); };
+  const S=[]; (rows||[]).forEach(r=>{ if(!r.person_name||r.person_name==='__OPEN__') return; const s=H(r.start_time), e=H(r.end_time); if(s==null||e==null||e<=s) return; S.push({n:r.person_name,d:r.on_date,s,e,w:wkOf(r.on_date),wd:(new Date(r.on_date+'T00:00').getDay()+6)%7}); });
+  const weeks=[...new Set(S.map(x=>x.w))].sort();
+  if(weeks.length<3) return null;                         /* too little to call a pattern */
+  const first={}; S.forEach(x=>{ if(first[x.d]==null||x.s<first[x.d]) first[x.d]=x.s; });
+  const med=a=>{ a=a.slice().sort((x,y)=>x-y); return a[Math.floor(a.length/2)]; };
+  const dayOpen=med(Object.values(first));
+  const by={}; S.forEach(x=>(by[x.n]=by[x.n]||[]).push(x));
+  const people={};
+  Object.keys(by).forEach(n=>{ const a=by[n];
+    const fw=a.reduce((m,x)=>x.w<m?x.w:m,a[0].w);
+    const nW=Math.max(1,weeks.filter(w=>w>=fw).length);   /* a new hire is judged on the weeks since they started */
+    const tot=a.reduce((m,x)=>m+(x.e-x.s),0); const hrs=tot/nW;
+    const days=[0,0,0,0,0,0,0]; const perWk={}; a.forEach(x=>{ days[x.wd]++; (perWk[x.w]=perWk[x.w]||new Set()).add(x.d); });
+    const maxDays=Math.max.apply(null,Object.values(perWk).map(s=>s.size));
+    const start=med(a.map(x=>x.s)), end=med(a.map(x=>x.e));
+    const opens=a.filter(x=>x.s<=first[x.d]+0.25+1e-9).length;
+    const enough=a.length>=12&&nW>=4;                      /* a day off is a hard rule in the draft, so it needs real evidence */
+    const mx=Math.ceil(Math.max(hrs*1.25,hrs+6));
+    people[n]={ shifts:a.length, weeks:nW, hrs:Math.round(hrs*10)/10, days, start, end, opens,
+      minHrs: hrs>=8?Math.floor(hrs*0.8):0,
+      maxHrs: mx<40?mx:0,                                  /* 0 = leave it to the overtime line */
+      priority: hrs>=30?1:hrs>=20?2:hrs>=10?3:hrs>=4?4:5,
+      daysOff: enough?days.map((c,i)=>c===0?i:-1).filter(i=>i>=0):[],
+      maxDays: Math.min(7,Math.max(1,maxDays)),
+      timePref: start<=dayOpen+1?'early':(start>=dayOpen+2.5?'late':''),
+      open: opens>=5&&opens/a.length>=0.3 };
+  });
+  return {from,to,weeks:weeks.length,dayOpen,people};
+}
+/* The owner's profile for one person, with learned values filling only the blanks. */
+function mergeLearned(n,L){
+  const p=(window._profiles&&window._profiles[n])||{}; const l=L&&L.people&&L.people[n]; if(!l) return p;
+  const blank=v=>v===undefined||v===null||v===''||v===0||v==='0'; const o=Object.assign({},p);
+  if(blank(p.minHrs)&&blank(p.maxHrs)){ if(l.minHrs) o.minHrs=l.minHrs; if(l.maxHrs) o.maxHrs=l.maxHrs; }
+  if(blank(p.priority)) o.priority=l.priority;
+  if(!(Array.isArray(p.daysOff)&&p.daysOff.length)&&l.daysOff.length) o.daysOff=l.daysOff;
+  if(blank(p.maxDays)) o.maxDays=l.maxDays;
+  if(blank(p.timePref)&&l.timePref) o.timePref=l.timePref;
+  if(l.open){ const c=(p.caps&&typeof p.caps==='object')?p.caps:{}; if(!('open' in c)) o.caps=Object.assign({},c,{open:true}); }
+  return o;
+}
+/* What the draft learned, on the Schedule page, so an owner can see it and overrule it. */
+async function renderLearned(wsIso){
+  let host=document.getElementById('schLearn');
+  if(!host){ const a=document.getElementById('schRhythm'); if(!a) return; host=document.createElement('div'); host.id='schLearn'; a.insertAdjacentElement('afterend',host); }
+  let L=null; try{ L=await learnFromHistory(wsIso); }catch(e){ return; }
+  if(!document.body.contains(host)) return;
+  const imp=`<button class="btn" style="width:auto;padding:6px 12px;font-size:12.5px;flex:none" onclick="importPastSchedules()"><i class="ti ti-upload"></i> Bring in past schedules</button>`;
+  if(!L){ host.innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:13.5px"><b>The draft gets better when it can see how you really schedule.</b><div class="faint" style="font-size:12.5px;margin-top:2px">Bring in a few weeks from the app you use now, and Auto-draft learns each person's usual hours, days and start times.</div></div>${imp}</div>`; return; }
+  const names=Object.keys(L.people).filter(n=>!isArchived(n)&&posOf(n)!=='Owner').sort((a,b)=>L.people[b].hrs-L.people[a].hrs);
+  const D=['M','T','W','T','F','S','S']; const clk=h=>{ const hh=Math.floor(h), mm=Math.round((h-hh)*60); return fmtClock(String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')); };
+  const _d=iso=>{ const d=new Date(iso+'T00:00'); return (d.getMonth()+1)+'/'+d.getDate(); };
+  const open=!!window._learnOpen;
+  let rowsH=names.map(n=>{ const l=L.people[n], p=(window._profiles&&window._profiles[n])||{};
+    const days=l.days.map((c,i)=>{ const f=c/l.weeks; const st=f>=0.5?'font-weight:700;color:var(--ink)':(c>0?'color:var(--ink3)':'color:var(--line2)'); return `<span style="display:inline-block;width:15px;text-align:center;${st}">${D[i]}</span>`; }).join('');
+    const own=[]; if(+p.minHrs>0||+p.maxHrs>0) own.push((+p.minHrs>0?p.minHrs:'0')+'–'+(+p.maxHrs>0?p.maxHrs:'40')+' h'); if(Array.isArray(p.daysOff)&&p.daysOff.length) own.push('off '+p.daysOff.map(i=>AV_DOW[i]).join(', '));
+    return `<tr><td style="padding:7px 8px 7px 0;font-weight:600;white-space:nowrap">${esc(n)}</td><td style="padding:7px 8px;white-space:nowrap">${l.hrs} h</td><td style="padding:7px 8px;white-space:nowrap;font-size:12.5px">${days}</td><td style="padding:7px 8px;white-space:nowrap">${clk(l.start)}–${clk(l.end)}</td><td style="padding:7px 8px">${l.open?'Opens':''}</td><td style="padding:7px 0 7px 8px;color:var(--ink3);font-size:12.5px">${own.length?esc(own.join(' · ')):''}</td></tr>`; }).join('');
+  const fresh=(window._posMap?Object.keys(window._posMap):[]).filter(n=>!isArchived(n)&&!L.people[n]&&posOf(n)!=='Owner'&&posOf(n)!=='Unassigned');
+  host.innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:13.5px"><b>Auto-draft learned from your last ${L.weeks} weeks of schedules</b> <span class="faint" style="font-size:12.5px">${_d(L.from)} – ${_d(L.to)}</span></div><button class="btn" style="width:auto;padding:6px 12px;font-size:12.5px;flex:none" onclick="window._learnOpen=!window._learnOpen;renderLearned('${wsIso}')">${open?'Hide':'See what it learned'}</button>${imp}</div>`+
+    (open?`<div style="overflow-x:auto;margin-top:10px"><table style="border-collapse:collapse;font-size:13.5px;min-width:560px"><thead><tr style="text-align:left;color:var(--ink3);font-size:12px"><th style="padding:0 8px 4px 0;font-weight:600">Person</th><th style="padding:0 8px 4px;font-weight:600">Usual week</th><th style="padding:0 8px 4px;font-weight:600">Usual days</th><th style="padding:0 8px 4px;font-weight:600">Usual shift</th><th style="padding:0 8px 4px;font-weight:600"></th><th style="padding:0 0 4px 8px;font-weight:600">Your rule (wins)</th></tr></thead><tbody>${rowsH}</tbody></table></div><div class="faint" style="font-size:12.5px;margin-top:8px;line-height:1.5">The draft aims each person at their usual week and keeps them off days they never work. Set a rule on someone's profile and your rule wins.${fresh.length?' No history yet for '+esc(fresh.join(', '))+', so they fill what is left.':''}</div>`:'')+`</div>`;
+}
+
+/* ---- Bring in past schedules from a file -------------------------------------------------
+   Every scheduling app can export shifts to a spreadsheet file. This reads one (CSV), works
+   out which column is which, matches names to the team, and adds the shifts as history.
+   History only: nothing dated today or later is touched, so a live week cannot be overwritten. */
+function _impCSV(text){ const out=[]; let row=[],cur='',q=false; text=String(text||'').replace(/^\uFEFF/,''); const sep=(text.split('\n')[0].split('\t').length>text.split('\n')[0].split(',').length)?'\t':(text.split('\n')[0].split(';').length>text.split('\n')[0].split(',').length?';':',');
+  for(let i=0;i<text.length;i++){ const c=text[i]; if(q){ if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else q=false; } else cur+=c; } else if(c==='"') q=true; else if(c===sep){ row.push(cur); cur=''; } else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cur); cur=''; if(row.some(x=>x.trim()!=='')) out.push(row); row=[]; } else cur+=c; }
+  row.push(cur); if(row.some(x=>x.trim()!=='')) out.push(row); return out; }
+function _impDate(s){ s=String(s||'').trim(); let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'); m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s); if(m){ const y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'); } const d=new Date(s); return isNaN(d)?null:isoDate(d); }
+function _impTime(s){ s=String(s||'').trim().toLowerCase(); const dt=/\d{4}-\d{1,2}-\d{1,2}[t ](\d{1,2}:\d{2})/.exec(s)||/\d{1,2}\/\d{1,2}\/\d{2,4},?\s+(\d{1,2}(?::\d{2})?(?::\d{2})?\s*[ap]?\.?m?\.?)$/.exec(s); if(dt) s=dt[1].trim(); const m=/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/.exec(s); if(!m) return null; let h=+m[1]; const mi=+(m[2]||0); if(m[3]==='p'&&h<12) h+=12; if(m[3]==='a'&&h===12) h=0; if(h>23||mi>59) return null; return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0'); }
+function _impNorm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); }
+/* text -> {rows:[{name,date,start,end,role}], bad, need} ; need = the columns it could not find */
+function parseScheduleFile(text){
+  const g=_impCSV(text); if(g.length<2) return {rows:[],bad:0,need:['a header row and at least one shift']};
+  const hd=g[0].map(_impNorm); const find=(...keys)=>{ for(const k of keys){ const i=hd.indexOf(k); if(i>=0) return i; } for(const k of keys){ const i=hd.findIndex(h=>h.indexOf(k)>=0); if(i>=0) return i; } return -1; };
+  const cFirst=find('first name','first','firstname'), cLast=find('last name','last','lastname');
+  let cName=find('employee name','employee','team member','name','staff','user'); if(cName===cFirst||cName===cLast) cName=-1;
+  const cStart=find('start time','shift start','start','clock in','time in','in','from'); const cEnd=find('end time','shift end','end','clock out','time out','out','to');
+  let cDate=find('shift date','date','day'); const cRole=find('role','position','job','station','department');
+  const need=[]; if(cName<0&&(cFirst<0||cLast<0)) need.push('the person\'s name'); if(cStart<0) need.push('start time'); if(cEnd<0) need.push('end time');
+  if(cDate<0&&cStart>=0&&!_impDate(g[1][cStart])) need.push('date'); if(need.length) return {rows:[],bad:0,need,headers:g[0]};
+  const rows=[]; let bad=0;
+  for(let i=1;i<g.length;i++){ const r=g[i]; let name=cName>=0?String(r[cName]||'').trim():(String(r[cFirst]||'').trim()+' '+String(r[cLast]||'').trim()).trim();
+    const cm=/^([^,]+),\s*(.+)$/.exec(name); if(cm) name=cm[2].trim()+' '+cm[1].trim();          /* "Last, First" */
+    const date=_impDate(cDate>=0?r[cDate]:r[cStart]); const start=_impTime(r[cStart]), end=_impTime(r[cEnd]);
+    if(!name||!date||!start||!end||end<=start){ bad++; continue; }
+    rows.push({name,date,start,end,role:cRole>=0?String(r[cRole]||'').trim():''}); }
+  return {rows,bad,need:[]};
+}
+/* rows + a name map -> inserted. Skips today and later, and anything already there. */
+async function importScheduleRows(rows,nameMap){
+  const today=isoDate(new Date()); const past=rows.filter(r=>r.date<today); if(!past.length) return {added:0,skippedFuture:rows.length,dupes:0};
+  const lo=past.reduce((m,r)=>r.date<m?r.date:m,past[0].date), hi=past.reduce((m,r)=>r.date>m?r.date:m,past[0].date);
+  let have=[]; for(let p=0;p<20;p++){ const r=await sb.from('shifts').select('person_name,on_date,start_time').gte('on_date',lo).lte('on_date',hi).order('id').range(p*1000,p*1000+999); if(r.error) throw r.error; have=have.concat(r.data||[]); if(!r.data||r.data.length<1000) break; }
+  const seen=new Set(have.map(s=>s.person_name+'|'+s.on_date+'|'+String(s.start_time||'').slice(0,5)));
+  const ins=[]; let dupes=0; past.forEach(r=>{ const n=(nameMap&&nameMap[r.name])||r.name; const k=n+'|'+r.date+'|'+r.start; if(seen.has(k)){ dupes++; return; } seen.add(k); ins.push({person_name:n,role:r.role||'',on_date:r.date,start_time:r.start,end_time:r.end,kind:'shift',user_id:state.user.id}); });
+  for(let i=0;i<ins.length;i+=200){ const r=await sb.from('shifts').insert(ins.slice(i,i+200)); if(r.error) throw r.error; }
+  return {added:ins.length,skippedFuture:rows.length-past.length,dupes,from:lo,to:hi};
+}
+window.importPastSchedules=async function(){
+  try{ await Promise.all([loadPositions(),loadArchived()]); }catch(e){}
+  let m=document.getElementById('impSch'); if(m)m.remove(); m=document.createElement('div'); m.id='impSch'; m.style.cssText='position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+  m.innerHTML=`<div style="background:var(--card);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:20px 20px 26px;box-shadow:0 -8px 40px rgba(0,0,0,.22);max-height:88vh;overflow:auto"><div style="font-size:16px;font-weight:600;margin-bottom:6px">Bring in past schedules</div><div class="faint" style="font-size:13.5px;line-height:1.5;margin-bottom:14px">In the scheduling app you use now, export your shifts for the last two months as a spreadsheet file (CSV). It needs each person's name, the date, and the start and end time. Choose that file here.</div><input type="file" id="impFile" accept=".csv,.txt,.tsv,text/csv" style="margin-bottom:12px"><div id="impOut"></div><div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="width:auto" onclick="document.getElementById('impSch').remove()">Close</button></div></div>`;
+  m.addEventListener('click',e=>{ if(e.target===m) m.remove(); }); document.body.appendChild(m);
+  document.getElementById('impFile').addEventListener('change',e=>{ const f=e.target.files&&e.target.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>window._impPreview(String(rd.result||'')); rd.readAsText(f); });
+};
+window._impPreview=function(text){
+  const out=document.getElementById('impOut'); if(!out) return; const P=parseScheduleFile(text); window._impRows=P.rows;
+  if(P.need.length){ out.innerHTML=`<div class="card" style="padding:12px 14px;border-color:#F4C7C7;background:#FEF3F2;font-size:13.5px;line-height:1.5"><b>That file is missing ${esc(P.need.join(', '))}.</b>${P.headers?'<div class="faint" style="font-size:12.5px;margin-top:4px">Its columns are: '+esc(P.headers.join(', '))+'</div>':''}</div>`; return; }
+  const today=isoDate(new Date()); const past=P.rows.filter(r=>r.date<today);
+  if(!past.length){ out.innerHTML=`<div class="card" style="padding:12px 14px;font-size:13.5px">No past shifts found in that file.</div>`; return; }
+  const roster=Object.keys(window._posMap||{}).concat([...(window._archived||[])]); const byNorm={}; roster.forEach(n=>{ byNorm[_impNorm(n)]=n; });
+  const names=[...new Set(past.map(r=>r.name))].sort(); const map={}; const unk=[]; names.forEach(n=>{ const hit=byNorm[_impNorm(n)]; if(hit) map[n]=hit; else unk.push(n); }); window._impMap=map;
+  const lo=past.reduce((a,r)=>r.date<a?r.date:a,past[0].date), hi=past.reduce((a,r)=>r.date>a?r.date:a,past[0].date);
+  const active=Object.keys(window._posMap||{}).filter(n=>!isArchived(n)).sort();
+  out.innerHTML=`<div class="card" style="padding:12px 14px;font-size:13.5px;line-height:1.6"><b>${past.length} shifts</b> for ${names.length} people, ${esc(lo)} to ${esc(hi)}.${P.rows.length-past.length?' '+(P.rows.length-past.length)+' dated today or later will be left out.':''}${P.bad?' '+P.bad+' rows could not be read and will be skipped.':''}</div>`+
+    (unk.length?`<div style="margin-top:12px;font-size:13.5px"><b>${unk.length} name${unk.length>1?'s':''} not on your team.</b> <span class="faint">Match each one, or leave it for someone who has left.</span></div>`+unk.map((n,i)=>`<div class="row" style="gap:8px;margin-top:7px;align-items:center"><div style="flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</div><select class="impSel" data-n="${esc(n)}" style="flex:1;min-width:0"><option value="">Someone who has left</option>${active.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></div>`).join(''):'')+
+    `<button class="btn primary" id="impGo" style="margin-top:14px" onclick="_impRun(this)">Bring in ${past.length} shifts</button>`;
+};
+window._impRun=async function(btn){
+  const map=Object.assign({},window._impMap||{}); document.querySelectorAll('.impSel').forEach(s=>{ if(s.value) map[s.dataset.n]=s.value; });
+  btn.disabled=true; btn.textContent='Bringing them in…';
+  try{ const r=await importScheduleRows(window._impRows||[],map); const out=document.getElementById('impOut'); if(out) out.innerHTML=`<div class="card" style="padding:12px 14px;font-size:13.5px;line-height:1.6"><b>${r.added} shifts added.</b>${r.dupes?' '+r.dupes+' were already here.':''} Auto-draft will use them the next time you build a week.</div>`; const v=document.getElementById('view'); if(v&&state.page==='schedule') vSchedule(v); }
+  catch(e){ btn.disabled=false; btn.textContent='Try again'; alert('That did not go through.\n\n'+(e&&e.message||e)); }
+};
