@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-24-4';
+const BUILD = '2026-12-24-5';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -932,7 +932,9 @@ function renderApp(){
    already existed and was always the better one. */
 /* A page named here gets the Academy's band as its header instead of the plain title row.
    The value is the small line above the title. Added one section at a time. */
-const PAGE_HERO={community:'Your team',logbook:'Running the shift',lists:'Running the shift',checklists:'Running the shift'};
+const PAGE_HERO={community:'Your team',logbook:'Running the shift',lists:'Running the shift',checklists:'Running the shift',
+  rm:'Running the shift',recovery:'Running the shift',catering:'Running the shift',prep:'Running the shift',
+  schedule:'Your people',team:'Your people',brain:'Setup'};
 const HEROICON=(function(){
   const m={home:'ti-school',acat:'ti-school',whiteboard:'ti-sun',track:'ti-book-2',lesson:'ti-book-2',
            summary:'ti-chart-bar',pay:'ti-lock',clock:'ti-clock',feedback:'ti-message-2',
