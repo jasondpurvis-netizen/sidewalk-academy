@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-24-9';
+const BUILD = '2026-12-24-10';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -700,10 +700,10 @@ function canSee(page){ return myRank()>=permOf(page)||hasGrant(page); }
    screen because its icon lookup ran at load time and found no NAV_ALL. They are
    plain constants with no dependency on renderApp's locals, so they live here. */
 const NAV_MAIN=[["today","Today","ti-sun"],["schedule","Schedule","ti-calendar-week"],["team","Team","ti-users"]];
-/* Recipes, Resources, Create training and Progress are all tiles on the Academy page
-   already. Giving them a sidebar line as well is two doors to one room -- the same
-   duplication that once put pay rates in two places. One door: the Academy. */
-const NAV_ACADEMY=[["home","The Academy","ti-school"]];
+/* Resources, Create training and Progress are tiles on the Academy page, so they get no
+   sidebar line of their own. Recipes is the exception and moved out: the Academy is for
+   training, and a recipe is something a cook looks up mid-shift. One door for it: here. */
+const NAV_ACADEMY=[["home","The Academy","ti-school"],["recipes","Recipes","ti-book"]];
 const NAV_OPS=[["logbook","Shift log","ti-clipboard-check"],["lists","Supply lists","ti-list-details"],["rm","Fix-it list","ti-tool"],["recovery","Guest recovery","ti-heart-handshake"],["catering","Catering","ti-tools-kitchen-2"],["prep","Prep list","ti-bowl-spoon"]];
 const NAV_TALK=[["community","Messages","ti-messages"]];
 /* Getting started is a one-time thing and Settings is already three tiles of its own.
@@ -934,7 +934,7 @@ function renderApp(){
    The value is the small line above the title. Added one section at a time. */
 const PAGE_HERO={community:'Your team',logbook:'Running the shift',lists:'Running the shift',checklists:'Running the shift',
   rm:'Running the shift',recovery:'Running the shift',catering:'Running the shift',prep:'Running the shift',
-  schedule:'Your people',team:'Your people',brain:'Setup'};
+  schedule:'Your people',team:'Your people',brain:'Setup',recipes:'The kitchen'};
 const HEROICON=(function(){
   const m={home:'ti-school',acat:'ti-school',whiteboard:'ti-sun',track:'ti-book-2',lesson:'ti-book-2',
            summary:'ti-chart-bar',pay:'ti-lock',clock:'ti-clock',feedback:'ti-message-2',
@@ -952,7 +952,7 @@ const HEROICON=(function(){
    knowledge of what a row contains. */
 /* The Academy's pages should reach each other the way Settings' sections do. Built from
    one list so a new one cannot be added to the Academy and forgotten here. */
-const ACADEMY_PAGES=[['home','The Academy'],['recipes','Recipes'],['summary','Progress'],
+const ACADEMY_PAGES=[['home','The Academy'],['summary','Progress'],
                      ['resources','Resources'],['build','Create training']];
 function academySibs(current){
   const rows=ACADEMY_PAGES.filter(([p])=>p==='home'||canSee(p));
@@ -1688,8 +1688,8 @@ function vHome(v){
   const _tile=(pg,label,desc,bar,med,sh,icon,ink)=>!canSee(pg)?'':`<div class="entrycard" style="position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;box-shadow:0 10px 26px rgba(23,37,42,.09);cursor:pointer" onclick="go('${pg}')"><div style="position:absolute;top:0;left:0;right:0;height:5px;background:${bar}"></div><div class="emedallion" style="background:${med};box-shadow:0 8px 18px ${sh}">${icon}</div><div style="font-weight:800;font-size:18px;letter-spacing:-.01em">${label}</div><div class="muted" style="font-size:14px;margin-top:5px;line-height:1.5">${desc}</div><div style="font-weight:600;font-size:15.5px;letter-spacing:-.012em;margin-top:14px;color:${ink}">Open &rarr;</div></div>`;
   const res=_tile('resources','Resources','Files and links your team needs to hand.','linear-gradient(90deg,#5C7CE0,#9DB1F0)','linear-gradient(135deg,#5C7CE0,#2F4BA8)','rgba(92,124,224,.34)',ICON_FILE,'#2F4BA8');
   const bld=_tile('build','Create training','Write a new track, module or lesson.','linear-gradient(90deg,#B0539B,#D98FC8)','linear-gradient(135deg,#B0539B,#78256A)','rgba(176,83,155,.34)',ICON_BUILD,'#78256A');
-  if(_vt.length) h+=`<div class="entrygrid">${dev}${ops}${rec}${prog}${res}${bld}</div>`;
-  else h+=`<div class="entrygrid">${rec}${prog}${res}${bld}</div>`;
+  if(_vt.length) h+=`<div class="entrygrid">${dev}${ops}${prog}${res}${bld}</div>`;
+  else h+=`<div class="entrygrid">${prog}${res}${bld}</div>`;
   v.innerHTML=h;
   /* Fill in the count once, quietly, so the card is not lying on a cold load. */
   if(state._recipeCount==null){

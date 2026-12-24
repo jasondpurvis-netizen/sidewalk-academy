@@ -473,7 +473,6 @@ function _renderRecipes(v){
   }
 
   /* the categories */
-  h+=`<div class="crumb" onclick="go('home')">← Academy</div>`+academySibs('recipes');
   h+=_recSearchBox('Search a recipe or an ingredient…');
   if(!all.length){
     h+=`<div class="card" style="padding:30px;text-align:center"><span class="muted">No recipes loaded yet.</span></div>`;
@@ -508,6 +507,39 @@ function _recRow(o,showCat){
     </div><i class="ti ti-chevron-right" style="opacity:.45"></i></div>`;
 }
 
+/* A prep recipe that says "9 pounds of Plain Cream Cheese Base" sends the cook to a second
+   recipe, and two recipes open at once is where batches go wrong. MarginEdge nests them
+   because it is costing; a cook needs it written out. So a prep recipe shows what is in
+   each base it uses, scaled to the amount it calls for. Menu items are left alone: a latte
+   uses vanilla syrup that is already made, not the sugar and water behind it. */
+const _REC_W={MILLIGRAM:0.001,GRAM:1,KILOGRAM:1000,OUNCE:28.3495,POUND:453.592};
+const _REC_V={MILLILITER:1,LITER:1000,TEASPOON:4.92892,TABLESPOON:14.7868,FLUID_OUNCE:29.5735,CUP:236.588,PINT:473.176,QUART:946.353,GALLON:3785.41};
+function _recScale(q,u,base){
+  const by=Number(base.yield), bu=String(base.unit||'').toUpperCase(); u=String(u||'').toUpperCase(); q=Number(q);
+  if(!(q>0)||!(by>0)) return null;
+  if(u===bu) return q/by;
+  if(u==='BATCH') return q;                      /* one batch is the whole yield, whatever it is measured in */
+  for(const T of [_REC_W,_REC_V]) if(T[u]&&T[bu]) return (q*T[u])/(by*T[bu]);
+  return null;
+}
+function _recBaseBlock(i,depth,seen){
+  if(!i.sub||depth>3) return '';
+  const b=(state._recipes||[]).find(x=>String(x.d.rid)===String(i.sub));
+  if(!b||seen.includes(b.id)) return '';
+  const ing=(b.d.ing||[]).slice().sort((x,y)=>(x.p||0)-(y.p||0));
+  if(!ing.length) return '';
+  const f=_recScale(i.q,i.u,b.d);
+  const head=f!=null ? `What's in ${esc(_qty(i.q))} ${esc(_unitLbl(i.u,i.q))} of ${esc(b.name)}`
+                     : `What's in a full batch of ${esc(b.name)}${b.d.yield?` (makes ${esc(_qty(b.d.yield))} ${esc(_unitLbl(b.d.unit,b.d.yield))})`:''}`;
+  let h=`<div style="margin-top:9px;padding:10px 12px;border-left:3px solid var(--line2);background:var(--bg);border-radius:0 8px 8px 0">
+    <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:600;margin-bottom:4px">${head}</div>`;
+  ing.forEach(x=>{
+    const q=f!=null?Number(x.q)*f:x.q;
+    h+=`<div style="padding:4px 0;font-size:14.5px;line-height:1.35"><span style="font-weight:600;font-variant-numeric:tabular-nums">${esc(_qty(q))} ${esc(_unitLbl(x.u,q))}</span> ${esc(x.n||'')}`
+      +_recBaseBlock(f!=null?{...x,q}:x,depth+1,seen.concat(b.id))+`</div>`;
+  });
+  return h+`</div>`;
+}
 function _renderOneRecipe(v,o){
   const d=o.d, t=_recTone(d.type||'');
   const ing=(d.ing||[]).slice().sort((a,b)=>(a.p||0)-(b.p||0));
@@ -529,6 +561,7 @@ function _renderOneRecipe(v,o){
         <div style="flex:1;min-width:0">
           <div style="font-size:16px;line-height:1.35">${esc(i.n||'')}</div>
           ${i.note?`<div class="muted" style="font-size:13px;margin-top:2px">${esc(i.note)}</div>`:''}
+          ${d.cat==='PREPARED'?_recBaseBlock(i,1,[o.id]):''}
         </div></div>`;
     });
     h+=`</div>`;
