@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-24-2';
+const BUILD = '2026-12-24-3';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -932,7 +932,7 @@ function renderApp(){
    already existed and was always the better one. */
 /* A page named here gets the Academy's band as its header instead of the plain title row.
    The value is the small line above the title. Added one section at a time. */
-const PAGE_HERO={community:'Your team'};
+const PAGE_HERO={community:'Your team',logbook:'Running the shift'};
 const HEROICON=(function(){
   const m={home:'ti-school',acat:'ti-school',whiteboard:'ti-sun',track:'ti-book-2',lesson:'ti-book-2',
            summary:'ti-chart-bar',pay:'ti-lock',clock:'ti-clock',feedback:'ti-message-2',
@@ -1050,6 +1050,9 @@ function setTitle(t,s){
      A page with a door owns the door's name -- it cannot set its own any more. Screens
      with no door (a lesson, a track) still title themselves. */
   if(PAGE_LABEL[state.page]) t=PAGE_LABEL[state.page];
+  /* Today opens with its own band, which already carries the greeting and the date. A
+     title row above it said Today twice and cost a phone a fifth of its first screen. */
+  if(state.page==='today'){ ph.innerHTML=''; return; }
   if(PAGE_HERO[state.page]){ ph.innerHTML=heroBanner(PAGE_HERO[state.page], esc(t||''), s?esc(s):'', '', HEROICON[state.page]); }
   else {
     /* It was a bare bookmark icon whose only explanation was a tooltip, and a tooltip
