@@ -49,7 +49,7 @@ async function vTeamSkills(v){
   const extra=new Set(); Object.keys(window._profiles||{}).forEach(n=>{ ((window._profiles[n]||{}).roles||[]).forEach(r=>{ if(base.indexOf(r)<0) extra.add(r); }); });
   const cols=[...base, ...extra];
   const people=Object.keys(window._posMap||{}).filter(n=>posOf(n)!=='Owner'&&!isArchived(n)).sort((a,b)=>{ const ra=POS_ORDER.indexOf(posOf(a)),rb=POS_ORDER.indexOf(posOf(b)); return (ra<0?99:ra)-(rb<0?99:rb) || a.localeCompare(b); });
-  const isLeaderX=n=>['Owner','Manager','Supervisor'].includes(posOf(n));
+  const isLeaderX=n=>['Owner','GM','Manager','Asst. Manager','Supervisor'].includes(posOf(n));
   const canO=n=>{ const c=(window._profiles[n]||{}).caps; return (c&&typeof c==='object')?(('open'in c)?!!c.open:isLeaderX(n)):isLeaderX(n); };
   const canC=n=>{ const c=(window._profiles[n]||{}).caps; return (c&&typeof c==='object')?(('close'in c)?!!c.close:isLeaderX(n)):isLeaderX(n); };
   const hasRole=(n,st)=>((window._profiles[n]||{}).roles||[]).indexOf(st)>=0;
