@@ -2062,8 +2062,10 @@ async function learnFromHistory(wsIso){
 function learnFromRows(rows,from,to){
   const H=t=>{ const m=/^(\d{1,2}):(\d{2})/.exec(t||''); return m?(+m[1]+ +m[2]/60):null; };
   const wkOf=iso=>{ const d=new Date(iso+'T00:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); return isoDate(d); };
-  const S=[]; (rows||[]).forEach(r=>{ if(!r.person_name||r.person_name==='__OPEN__') return; const s=H(r.start_time), e=H(r.end_time); if(s==null||e==null||e<=s) return; S.push({n:r.person_name,d:r.on_date,s,e,w:wkOf(r.on_date),wd:(new Date(r.on_date+'T00:00').getDay()+6)%7}); });
-  const weeks=[...new Set(S.map(x=>x.w))].sort();
+  let S=[]; (rows||[]).forEach(r=>{ if(!r.person_name||r.person_name==='__OPEN__') return; const s=H(r.start_time), e=H(r.end_time); if(s==null||e==null||e<=s) return; S.push({n:r.person_name,d:r.on_date,s,e,w:wkOf(r.on_date),wd:(new Date(r.on_date+'T00:00').getDay()+6)%7}); });
+  let weeks=[...new Set(S.map(x=>x.w))].sort();
+  /* A newest week that is only part-built (this week, mid-week) would drag everyone's usual hours down. Leave it out. */
+  if(weeks.length>=4){ const cnt=w=>S.filter(x=>x.w===w).length; const cs=weeks.map(cnt).sort((x,y)=>x-y); const mid=cs[Math.floor(cs.length/2)]; const last=weeks[weeks.length-1]; if(cnt(last)<mid*0.6){ S=S.filter(x=>x.w!==last); weeks=weeks.slice(0,-1); } }
   if(weeks.length<3) return null;                         /* too little to call a pattern */
   const first={}; S.forEach(x=>{ if(first[x.d]==null||x.s<first[x.d]) first[x.d]=x.s; });
   const med=a=>{ a=a.slice().sort((x,y)=>x-y); return a[Math.floor(a.length/2)]; };
@@ -2111,7 +2113,7 @@ async function renderLearned(wsIso){
   if(!document.body.contains(host)) return;
   const imp=`<button class="btn" style="width:auto;padding:6px 12px;font-size:12.5px;flex:none" onclick="importPastSchedules()"><i class="ti ti-upload"></i> Bring in past schedules</button>`;
   if(!L){ host.innerHTML=`<div class="card" style="padding:12px 14px;margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:13.5px"><b>The draft gets better when it can see how you really schedule.</b><div class="faint" style="font-size:12.5px;margin-top:2px">Bring in a few weeks from the app you use now, and Auto-draft learns each person's usual hours, days and start times.</div></div>${imp}</div>`; return; }
-  const names=Object.keys(L.people).filter(n=>!isArchived(n)&&posOf(n)!=='Owner').sort((a,b)=>L.people[b].hrs-L.people[a].hrs);
+  const names=Object.keys(L.people).filter(n=>window._posMap&&(n in window._posMap)&&!isArchived(n)&&posOf(n)!=='Owner').sort((a,b)=>L.people[b].hrs-L.people[a].hrs);
   const D=['M','T','W','T','F','S','S']; const clk=h=>{ const hh=Math.floor(h), mm=Math.round((h-hh)*60); return fmtClock(String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')); };
   const _d=iso=>{ const d=new Date(iso+'T00:00'); return (d.getMonth()+1)+'/'+d.getDate(); };
   const open=!!window._learnOpen;
