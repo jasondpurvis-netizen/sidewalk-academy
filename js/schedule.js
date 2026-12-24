@@ -1541,7 +1541,7 @@ window.setTO=async function(id,st){
 async function schLogbook(v){
   const isAdmin=state.profile&&state.profile.role==='admin';
   const d0=state.ctx.logDate||isoDate(new Date());
-  if(typeof setTitle==='function') setTitle('Log','Close out the shift — what got done, what to hand off');
+  if(typeof setTitle==='function') setTitle('Log','What happened today, and what the next leader needs to know.');
   const [rsh,rpay,rsal,rlog,rmeta,rcov,ractRow]=await Promise.all([
     sb.from('shifts').select('*').eq('on_date',d0),
     sb.from('pay_rates').select('*'),
