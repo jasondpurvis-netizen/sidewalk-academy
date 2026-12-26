@@ -413,7 +413,8 @@ async function schBoard(v){
   isoDays.forEach(iso=>{ if(fcAdj[iso]>0) fcS[iso]=fcAdj[iso]; }); // owner's number wins for labor % and the week total
   if(isAdmin){ const R=lawRules(); const warns=[]; const hoursByP={}; shifts.forEach(s=>{ if(s.person_name&&s.person_name!=='__OPEN__') hoursByP[s.person_name]=(hoursByP[s.person_name]||0)+shiftHours(s); }); const seen=new Set(); shifts.forEach(s=>{ if(s.person_name==='__OPEN__')return; if(offMap[s.person_name]&&offMap[s.person_name][s.on_date]){ const k=s.person_name+'|'+s.on_date; if(!seen.has(k)){ seen.add(k); warns.push('🌴 '+s.person_name+' is scheduled '+fmtDay(_d(s.on_date))+' but has approved time off'); } } });
     // scheduled on a day they've said they can't work
-    const seenAv=new Set(); shifts.forEach(s=>{ if(s.person_name==='__OPEN__')return; const di=isoDays.indexOf(s.on_date); if(di<0)return; const a=avMapB[s.person_name]&&avMapB[s.person_name][di]; if(a&&a.can_work===false){ const k=s.person_name+'|'+s.on_date; if(!seenAv.has(k)){ seenAv.add(k); warns.push('🚫 '+s.person_name+' is scheduled '+fmtDay(_d(s.on_date))+" but isn't available that day"); } } });
+    const seenAv=new Set(); shifts.forEach(s=>{ if(s.person_name==='__OPEN__')return; const di=isoDays.indexOf(s.on_date); if(di<0)return; const a=avMapB[s.person_name]&&avMapB[s.person_name][di]; if(a&&a.can_work===false){ const k=s.person_name+'|'+s.on_date; if(!seenAv.has(k)){ seenAv.add(k); warns.push('🚫 '+s.person_name+' is scheduled '+fmtDay(_d(s.on_date))+" but isn't available that day"); } }
+      else { const w=a&&parseWin(a.note); if(w){ const ws=parseClock(w[0]),we=parseClock(w[1]),ss=parseClock(s.start_time),se=parseClock(s.end_time); if(ws!=null&&we!=null&&ss!=null&&se!=null&&(ss<ws-1e-9||se>we+1e-9)){ const k=s.person_name+'|'+s.on_date; if(!seenAv.has(k)){ seenAv.add(k); warns.push('\u26A0\uFE0F '+s.person_name+' is scheduled '+fmtDay(_d(s.on_date))+' '+fmtClock(s.start_time)+'\u2013'+fmtClock(s.end_time)+', outside the '+fmtClock(w[0])+'\u2013'+fmtClock(w[1])+' they have on file'); } } } } });
     // recurring day off (the profile rule the draft never breaks) being overridden by hand
     const seenOff=new Set(); shifts.forEach(s=>{ if(s.person_name==='__OPEN__')return; const di=isoDays.indexOf(s.on_date); if(di<0)return; const o=(profileOf(s.person_name)||{}).daysOff; if(Array.isArray(o)&&o.indexOf(di)>=0){ const k=s.person_name+'|'+s.on_date; if(!seenOff.has(k)){ seenOff.add(k); warns.push('📅 '+s.person_name+' is scheduled '+fmtDay(_d(s.on_date))+' but that is one of their days off'); } } }); const otW=R.ot_weekly_hrs||40; Object.keys(hoursByP).forEach(n=>{ if(hoursByP[n]>otW) warns.push('⏰ '+n+' is over '+otW+'h this week ('+hoursByP[n].toFixed(1)+'h)'); }); if(warns.length) h+=`<div class="card" style="padding:12px 15px;margin-bottom:14px;background:var(--amber-soft);border-color:var(--amber)"><div style="font-weight:700;color:var(--amber);margin-bottom:5px">${warns.length} thing${warns.length>1?'s':''} to check before publishing</div><div style="font-size:14px;line-height:1.8">${warns.map(w=>esc(w)).join('<br>')}</div></div>`;
     // Shifts left behind by someone who no longer works here. They don't get a row on the board, so without this they're invisible.
@@ -838,16 +839,18 @@ window.cwDo=async function(fromWs){ const ov=document.getElementById('cwOv'); if
       if(!n || n==='__OPEN__') return x;
       if(isArchived(n)){ gone.push(n); return _open(x,'no longer on the team'); }
       if(onLeaveNow(n,x.on_date)){ off.push(n+' on '+fmtDay(_d(x.on_date))); return _open(x,'time off approved'); }
-      if(!fits(n,x.on_date,x.start_time,x.end_time)){ unavail.push(n+' on '+fmtDay(_d(x.on_date))); return _open(x,'availability changed'); }
+      /* Availability on file is often looser or tighter than what somebody really works, so the
+         shift stays theirs and the schedule flags it. Only leaving or approved time off opens a shift. */
+      if(!fits(n,x.on_date,x.start_time,x.end_time)){ unavail.push(n+' on '+fmtDay(_d(x.on_date))); return x; }
       return x;
     });
     const uniq=a=>[...new Set(a)];
     const notes=[];
     if(gone.length)    notes.push('\u2022 '+gone.length+' shift'+(gone.length>1?'s':'')+' from people no longer on the team: '+uniq(gone).join(', '));
     if(off.length)     notes.push('\u2022 '+off.length+' shift'+(off.length>1?'s':'')+' where time off is approved: '+uniq(off).slice(0,4).join(', ')+(uniq(off).length>4?'\u2026':''));
-    if(unavail.length) notes.push('\u2022 '+unavail.length+' shift'+(unavail.length>1?'s':'')+" where availability has changed since: "+uniq(unavail).slice(0,4).join(', ')+(uniq(unavail).length>4?'\u2026':''));
-    if(notes.length){
-      if(!confirm('Copying that week. '+(gone.length+off.length+unavail.length)+' shift'+((gone.length+off.length+unavail.length)>1?'s':'')+' will come across as open shifts, because the person can no longer work them:\n\n'+notes.join('\n')+'\n\nEach one keeps its day and time and says whose it was. Tap it to see who can take it. Go ahead?')) return;
+    if(unavail.length) notes.push('\u2022 '+unavail.length+' shift'+(unavail.length>1?'s':'')+" kept with the same person but outside the availability they have on file: "+uniq(unavail).slice(0,4).join(', ')+(uniq(unavail).length>4?'\u2026':'')+'. The schedule flags each one.');
+    if(notes.length){ const _no=gone.length+off.length;
+      if(!confirm('Copying that week.'+(_no?' '+_no+' shift'+(_no>1?'s':'')+' will come across as open shifts, because the person can no longer work them. Each keeps its day and time and says whose it was; tap it to see who can take it.':'')+'\n\n'+notes.join('\n')+'\n\nGo ahead?')) return;
     }
   }catch(e){ /* if any of that fails, fall back to a plain copy rather than blocking the week */ }
   if(!rows.length){ alert('Nothing from that week still applies \u2014 everyone on it has left, is off, or is no longer available. Try Auto-draft instead.'); return; }
