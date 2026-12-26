@@ -969,7 +969,7 @@ async function vBrain(v){
     {k:'skills',   done: people.length? skilled.length===people.length : false, label:'Who works where', detail: people.length? skilled.length+' of '+people.length+' people' : 'No team yet',
      why:'Without skills, auto-draft will put people on stations they cannot run.', act:'openSkillsSetup()', cta:'Set skills'},
     {k:'coverage', done: covSet,                   label:'Coverage rules',  detail: covSet? 'Matrix set' : 'Not set',
-     why:'This is how many people you need, hour by hour. Without it there is nothing to staff against.', act:"go('schedule',{stab:'schedule'}); setTimeout(function(){try{localStorage.setItem('sch_setup_open','1');var b=document.getElementById('schSetup');if(b)b.style.display='block';var e=document.getElementById('schSetup');if(e)e.scrollIntoView({behavior:'smooth',block:'center'});}catch(err){}},1200)", cta:'Set coverage'},
+     why:'This is how many people you need, hour by hour. Without it there is nothing to staff against.', act:"go('schedule',{stab:'rules'})", cta:'Set coverage'},
     {k:'leaders',  done: leaders.length>0,         label:'Leadership',      detail: leaders.length? leaders.length+' leader'+(leaders.length>1?'s':'') : 'Nobody assigned',
      why:'Every shift needs someone in charge. Auto-draft protects open and close first.', act:"go('team',{ttab:'roster'})", cta:'Set positions'},
     {k:'avail',    done: avReviewed && !avNew.length, label:'Availability',

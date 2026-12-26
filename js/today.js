@@ -22,7 +22,7 @@ async function vSchedule(v){
      percentage -- is already on the Schedule tab, and last year already sits under each
      day of the grid, which is where it is useful because that is where you are deciding.
      The page still works and can be pinned; it just no longer costs a tab. */
-  const TABS=[['schedule','Schedule',1],['team','Who\u2019s working',3],['whenwork','When people can work',1],['pool','Shift swaps',1]];
+  const TABS=[['schedule','Schedule',1],['team','Who\u2019s working',3],['whenwork','When people can work',1],['pool','Shift swaps',1],['rules','Staffing rules',5]];
   /* Old links -- saved pages, and the notifications sent when somebody asks for time off
      or an availability change -- still say availability/timeoff. Send them to the tab
      that now answers both rather than dropping them on the schedule. */
@@ -32,7 +32,7 @@ async function vSchedule(v){
   const body=document.getElementById('schbody');
   /* The footer below used to be appended and then wiped when the board finished drawing. */
   const _tok=(window._schTabTok=(window._schTabTok||0)+1);
-  try{ await ({schedule:schBoard, team:schTeam, whenwork:schWhenWork, availability:schWhenWork, timeoff:schWhenWork, pool:schPool, reports:schReports}[useTab]||schBoard)(body); } finally { }
+  try{ await ({schedule:schBoard, team:schTeam, whenwork:schWhenWork, availability:schWhenWork, timeoff:schWhenWork, pool:schPool, reports:schReports, rules:schBoard}[useTab]||schBoard)(body); } finally { }
   if(_tok!==window._schTabTok || !document.body.contains(body)) return;
   /* Taking Reports off the tab bar should not make it unreachable -- the printable
      week totals still have their use at month end. One quiet line under the schedule
@@ -50,9 +50,10 @@ window.startSchedTour=function(){
   window._tour=[
     {el:'schRhythm',title:'The weekly rhythm',text:'Making a schedule is five simple steps, always in the same order. This bar up top shows which step you’re on.'},
     {el:'schWeekNav',title:'1 · Pick the week',text:'Use the arrows to land on the week you are building. “Today” jumps back to this week.'},
-    {el:'schAutoDraft',title:'2 · Auto-draft',text:'One click fills the whole week from each person’s availability and skills and your coverage rules — so it’s only as good as those. You set those up once on the Setup page. Then every week you just edit the draft instead of starting from a blank grid.'},
-    {el:'schRhythm',title:'3 · Review the flags',text:'After it drafts, anything worth a look — time-off conflicts, overtime, open shifts — appears right above the grid. Fix it or move on.'},
-    {el:'schPublish',title:'4 & 5 · Adjust, then Publish',text:'Click any shift to change it. When it looks right, hit Publish to send the week to your team. That is the whole loop.'}
+    {el:'schAutoDraft',title:'2 · Copy a week',text:'Most weeks look like the last one. Copy week drops a past week onto this one. Auto-draft, beside it, builds a week for you once your staffing rules are set.'},
+    {el:'schSales',title:'3 · Enter sales',text:'Put in what you expect to sell each day. The schedule then shows labor as a % of sales while you build, so you can see a heavy day before you publish it.'},
+    {el:'schRhythm',title:'4 · Adjust shifts',text:'Tap a shift to change it, or an empty square to add one. Anything worth a look, like overtime or a time-off conflict, shows above the grid.'},
+    {el:'schPublish',title:'5 · Publish',text:'When it looks right, Publish shows the week to your team. That is the whole loop.'}
   ];
   window._tourI=0; window._tourShow();
 };
