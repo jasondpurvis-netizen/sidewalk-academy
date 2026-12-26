@@ -173,6 +173,8 @@ window._impMap=function(headers){
     else if(m.dept==null && (t==='department'||t==='dept')) m.dept=i;
     else if(m.term==null && (t==='terminationdate'||t==='enddate'||t==='termdate')) m.term=i;
     else if(m.hire==null && (t==='hiredate'||t==='startdate'||t==='starteddate')) m.hire=i;
+    else if(m.email==null && (t==='email'||t==='emailaddress'||t==='workemail')) m.email=i;
+    else if(m.phone==null && (t==='phone'||t==='mobilephone'||t==='mobile'||t==='phonenumber'||t==='cell'||t==='cellphone')) m.phone=i;
   });
   return m;
 };
@@ -220,7 +222,9 @@ window._impParse=function(text){
       station:_ro,
       rank:_impRank(m.utype!=null?r[m.utype]:'', m.dept!=null?r[m.dept]:'', _ro),
       wage:isFinite(wage)&&wage>0?wage:null,
-      hire:(m.hire!=null?(r[m.hire]||''):'').trim()
+      hire:(m.hire!=null?(r[m.hire]||''):'').trim(),
+      email:(m.email!=null?(r[m.email]||''):'').trim(),
+      phone:(m.phone!=null?(r[m.phone]||''):'').trim()
     }); });
   }
   /* One row per person PER ROLE, not per person. A real 7shifts export had 114 active
@@ -231,7 +235,7 @@ window._impParse=function(text){
   var byName={}, order=[];
   out.forEach(function(p){
     var k=p.name.toLowerCase();
-    if(!byName[k]){ byName[k]={name:p.name, stations:[], rank:p.rank, wage:p.wage, hire:p.hire, rows:0}; order.push(k); }
+    if(!byName[k]){ byName[k]={name:p.name, stations:[], rank:p.rank, wage:p.wage, hire:p.hire, email:p.email||'', phone:p.phone||'', rows:0}; order.push(k); }
     var g=byName[k]; g.rows++;
     /* A vendor's "Role" list is not a station list. It mixes real stations (Roller,
        Cashier) with ranks (Manager, Supervisor/Leader, OJR) and catch-all categories
@@ -410,9 +414,11 @@ window._impCommit=async function(){
     }
   }
   // Stations become skills, so the scheduling brain starts with real data instead of blanks.
-  var withStation=list.filter(function(p){ return p.station; });
+  /* Email and phone come across too. Leaving them in the file meant the first publish said
+     it could not reach a single person, an hour after the owner handed over every address. */
+  var withStation=list.filter(function(p){ return p.station||p.email||p.phone; });
   if(withStation.length){
-    var profRows=withStation.map(function(p){ return {kind:'profile',title:p.name,on_date:null,detail:JSON.stringify({roles:(p.stations&&p.stations.length?p.stations:(p.station?[p.station]:[]))}),created_by:uid}; });
+    var profRows=withStation.map(function(p){ var d={}; var rs=(p.stations&&p.stations.length?p.stations:(p.station?[p.station]:[])); if(rs.length) d.roles=rs; if(p.email) d.email=p.email; if(p.phone) d.mobile=p.phone; return {kind:'profile',title:p.name,on_date:null,detail:JSON.stringify(d),created_by:uid}; });
     var pr=await sb.from('day_items').insert(profRows);
     if(pr.error && msg){ msg.style.color='#7A6224'; msg.textContent='People imported, but stations did not save: '+pr.error.message; }
   }
