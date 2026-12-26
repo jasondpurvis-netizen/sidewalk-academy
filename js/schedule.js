@@ -649,7 +649,7 @@ window.delShift=async function(id){
 };
 // Click an empty schedule cell -> type start/end right there -> saves a shift for that person/day
 window.quickAdd=function(cell){ if(!cell||cell.querySelector('.qadd'))return; cell._prevHTML=cell.innerHTML; cell.innerHTML=`<div class="qadd" onclick="event.stopPropagation()" style="display:flex;flex-direction:column;gap:3px;padding:1px"><input type="time" class="qaS" value="08:00" style=""/><input type="time" class="qaE" value="14:00" style=""/><div style="display:flex;gap:3px"><button onclick="quickAddSave(this)" style="flex:1;font-size:11.5px;padding:3px;border:none;border-radius:5px;background:var(--brand);color:#fff;cursor:pointer;font-weight:700">Add</button><button onclick="schQuickCancel(this)" style="font-size:11.5px;padding:3px 5px;border:1px solid var(--line2);border-radius:5px;background:var(--card);color:var(--muted);cursor:pointer">&times;</button></div></div>`; const f=cell.querySelector('.qaS'); if(f)f.focus(); };
-window.quickAddSave=async function(btn){ const cell=btn.closest('.daycell'); const box=btn.closest('.qadd'); if(!cell||!box)return; const name=cell.dataset.nm, iso=cell.dataset.iso; const s=box.querySelector('.qaS').value, e=box.querySelector('.qaE').value; if(!s||!e){ alert('Pick a start and end time.'); return; } if(e<=s){ alert('End time needs to be after the start time.'); return; } await sb.from('shifts').insert({person_name:name, role:posOf(name), on_date:iso, start_time:s, end_time:e, kind:'shift', user_id:(profileOf(name)||{}).id||null});
+window.quickAddSave=async function(btn){ const cell=btn.closest('.daycell'); const box=btn.closest('.qadd'); if(!cell||!box)return; const name=cell.dataset.nm, iso=cell.dataset.iso; const s=box.querySelector('.qaS').value, e=box.querySelector('.qaE').value; if(!s||!e){ alert('Pick a start and end time.'); return; } /* An end before the start is a shift that runs past midnight (5pm to 1am), which is every bar and late kitchen. Only refuse the ones too long to be real. */ if(e===s){ alert('Start and end are the same time.'); return; } if(e<s){ const _h=(+e.slice(0,2)+24+(+e.slice(3))/60)-(+s.slice(0,2)+(+s.slice(3))/60); if(_h>16){ alert('That shift would run '+Math.round(_h)+' hours. Check the start and end times.'); return; } } await sb.from('shifts').insert({person_name:name, role:posOf(name), on_date:iso, start_time:s, end_time:e, kind:'shift', user_id:(profileOf(name)||{}).id||null});
   // If this new shift covers an OPEN slot that day, clear the open slot so the "needs filling" flag goes away
   try{ const op=await sb.from('shifts').select('id,start_time,end_time').eq('on_date',iso).eq('person_name','__OPEN__'); const cov=(op.data||[]).filter(o=>(o.start_time||'')>=s && (o.end_time||'99:99')<=e); if(cov.length) await sb.from('shifts').delete().in('id',cov.map(o=>o.id)); }catch(e2){}
   schRefresh(); };
@@ -658,8 +658,8 @@ window.quickAddSave=async function(btn){ const cell=btn.closest('.daycell'); con
    fewer field rather than failing to save a shift. */
 async function breaksOn(){
   if(window._hasBreak!=null) return window._hasBreak;
-  try{ const r=await sb.from('shifts').select('break_min').limit(1); window._hasBreak=!(r&&r.error); }
-  catch(e){ window._hasBreak=false; }
+  try{ if(window._hasBreak==null){ window._probing=true; const r=await sb.from('shifts').select('break_min').limit(1); window._probing=false; window._hasBreak=!(r&&r.error); } }
+  catch(e){ window._probing=false; window._hasBreak=false; }
   return window._hasBreak;
 }
 window.editShift=async function(id){
@@ -1514,7 +1514,7 @@ async function schTimeoff(v){
   const _dur=t=>{ const a=new Date(t.start_date+'T00:00'),b=new Date((t.end_date||t.start_date)+'T00:00'); return Math.round((b-a)/86400000)+1; };
   const _ds=t=>esc(fmtDay(_d(t.start_date)))+(t.end_date&&t.end_date!==t.start_date?' – '+esc(fmtDay(_d(t.end_date))):'');
   const row=(t,actions)=>`<div class="row" style="padding:12px 15px;border-bottom:1px solid var(--line)"><span class="av">${esc(_in(t.person_name))}</span><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(t.person_name||'Someone')}</div><div class="faint" style="font-size:12.5px">${_ds(t)} · ${_dur(t)} day${_dur(t)>1?'s':''}${t.reason?' · '+esc(t.reason):''}</div></div><div class="row" style="gap:6px">${actions||stpill(t.status)}</div></div>`;
-  let h=`<div class="card" style="padding:15px;margin-bottom:18px"><div style="font-weight:600;margin-bottom:10px">Request time off</div><div class="row" style="gap:8px;flex-wrap:wrap"><input id="tofrom" type="date" style=""/><span class="faint" style="align-self:center">to</span><input id="toto" type="date" style=""/><input id="toreason" placeholder="Reason (optional)" style="flex:1;min-width:150px"/><button class="btn pri" style="width:auto" onclick="addTimeOff()">Request</button></div></div>`;
+  let h=`<div class="card" style="padding:15px;margin-bottom:18px"><div style="font-weight:600;margin-bottom:${myRank()>=3?'3':'10'}px">${myRank()>=3?'Add time off':'Request time off'}</div>${myRank()>=3?'<div class="faint" style="font-size:12.5px;margin-bottom:10px">For yourself, or for someone who told you in person. Time off you enter for someone else is approved straight away.</div>':''}<div class="row" style="gap:8px;flex-wrap:wrap">${myRank()>=3?`<select id="towho" style="min-width:150px"><option value="">Me</option>${Object.keys(window._posMap||{}).filter(n=>!isArchived(n)&&n!==(myRosterName()||state.profile.name)).sort().map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select>`:''}<input id="tofrom" type="date" style=""/><span class="faint" style="align-self:center">to</span><input id="toto" type="date" style=""/><input id="toreason" placeholder="Reason (optional)" style="flex:1;min-width:150px"/><button class="btn pri" style="width:auto" onclick="addTimeOff()">${myRank()>=3?'Add':'Request'}</button></div></div>`;
   const tile=(ic,lbl,vv,col,target)=>`<div class="otile" style="cursor:pointer" onclick="var e=document.getElementById('${target}');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})"><div class="ol"><i class="ti ${ic}"></i>${lbl}</div><div class="ov"${col?` style="color:${col}"`:''}>${vv}</div></div>`;
   if(mgr) h+=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));margin-bottom:18px">${tile('ti-inbox','Awaiting you',pending.length,pending.length?'var(--amber)':'','toSecPending')}${tile('ti-plane','Off this week',offThisWeek,'','toSecWeek')}${tile('ti-calendar','Upcoming',upcoming.length,'','toSecUpcoming')}</div>`;
   if(mgr){ h+=`<div class="sec" id="toSecPending">Needs your approval</div>`; h+= pending.length? `<div class="card" style="margin-bottom:18px;background:var(--amber-soft);border-color:var(--amber)">`+pending.map(t=>row(t,`<button class="btn pri" style="width:auto;padding:5px 11px" onclick="setTO(${t.id},'approved')">Approve</button><button class="btn" style="width:auto;padding:5px 10px" onclick="setTO(${t.id},'denied')">Decline</button>`)).join('')+`</div>` : `<div class="card" style="padding:18px;text-align:center;margin-bottom:18px"><div class="faint">Nothing waiting on you — all caught up.</div></div>`;
@@ -1546,9 +1546,18 @@ window.addTimeOff=async function(){
   if(!f){ window._toBusy=0; alert('Pick a start date.'); return; }
   if(t<f){ window._toBusy=0; alert('The last day is before the first day. Check the dates.'); return; }
   const me=myRosterName()||state.profile.name;
+  const when = (t&&t!==f) ? (fmtDay(_d(f))+' to '+fmtDay(_d(t))) : fmtDay(_d(f));
+  /* A manager writing down what somebody told them at the counter. Most time off in a
+     restaurant is asked for out loud, and on day one nobody on the team has a login yet. */
+  const _for=((document.getElementById('towho')||{}).value||'').trim();
+  if(_for && myRank()>=3){
+    const r2=await sb.from('time_off').insert({user_id:state.user.id, person_name:_for, start_date:f, end_date:t, reason, status:'approved'});
+    if(r2&&r2.error){ window._toBusy=0; alert('That did not save.\n\n'+r2.error.message); return; }
+    try{ await notify({title:'Time off added', body:me+' added time off for you: '+when+'.', who:[_for]}); }catch(e){}
+    window._toBusy=0; schGo('timeoff'); return;
+  }
   const r=await sb.from('time_off').insert({user_id:state.user.id, person_name:me, start_date:f, end_date:t, reason, status:'pending'});
   if(r&&r.error){ window._toBusy=0; alert('That did not send.\n\n'+r.error.message); return; }
-  const when = (t&&t!==f) ? (fmtDay(_d(f))+' to '+fmtDay(_d(t))) : fmtDay(_d(f));
   try{ await notify({title:'Time off to approve', body:me+' has asked for '+when+'.', who:await _approverNames(), act:"go('schedule',{stab:'timeoff'})"}); }catch(e){}
   schGo('timeoff');
 };

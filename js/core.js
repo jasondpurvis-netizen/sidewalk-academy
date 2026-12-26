@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-26-8';
+const BUILD = '2026-12-26-9';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -142,6 +142,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { de
   }catch(e){}
 })();
 window._readFailed=function(table,err){
+  /* A question asked on purpose ("is this column here yet?") is not a failed load. */
+  if(window._probing) return;
   var msg=(err&&err.message)||'Unknown error';
   var key='r|'+table+'|'+msg;
   window._rfSeen=window._rfSeen||{};
