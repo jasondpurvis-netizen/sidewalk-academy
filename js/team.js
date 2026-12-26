@@ -165,9 +165,9 @@ window._impMap=function(headers){
     var t=(h||'').toLowerCase().replace(/[^a-z]/g,'');
     if(m.first==null && (t==='firstname'||t==='first'||t==='givenname')) m.first=i;
     else if(m.last==null && (t==='lastname'||t==='last'||t==='surname'||t==='familyname')) m.last=i;
-    else if(m.full==null && (t==='name'||t==='employeename'||t==='fullname')) m.full=i;
-    else if(m.role==null && (t==='role'||t==='position'||t==='job'||t==='jobtitle')) m.role=i;
-    else if(m.wage==null && (t==='wage'||t==='payrate'||t==='rate'||t==='hourlyrate')) m.wage=i;
+    else if(m.full==null && (t==='name'||t==='employeename'||t==='fullname'||t==='employee'||t==='teammember'||t==='teammembername'||t==='staff'||t==='staffname'||t==='staffmember')) m.full=i;
+    else if(m.role==null && (t==='role'||t==='roles'||t==='position'||t==='positions'||t==='job'||t==='jobs'||t==='jobtitle'||t==='jobtitles'||t==='title')) m.role=i;
+    else if(m.wage==null && (t==='wage'||t==='wages'||t==='payrate'||t==='rate'||t==='hourlyrate'||t==='hourlywage'||t==='pay'||t==='basepay')) m.wage=i;
     else if(m.status==null && (t==='userstatus'||t==='status'||t==='employmentstatus')) m.status=i;
     else if(m.utype==null && (t==='usertype'||t==='accesslevel'||t==='permission')) m.utype=i;
     else if(m.dept==null && (t==='department'||t==='dept')) m.dept=i;
@@ -205,19 +205,23 @@ window._impParse=function(text){
   for(var i=1;i<rows.length;i++){
     var r=rows[i];
     var nm = (m.full!=null? (r[m.full]||'') : ((r[m.first]||'')+' '+(r[m.last]||''))).trim().replace(/\s+/g,' ');
+    var _lf=/^([^,]+),\s*(.+)$/.exec(nm); if(_lf) nm=_lf[2].trim()+' '+_lf[1].trim();   /* "Last, First", as registers export it */
     if(!nm){ skippedNoName++; continue; }
     var st=(m.status!=null?(r[m.status]||''):'').trim().toLowerCase();
     var termed = m.term!=null && (r[m.term]||'').trim()!=='';
     var active = st ? (st.indexOf('active')===0) : !termed;
     if(!active){ inactive++; continue; }
     var wage=parseFloat(String(m.wage!=null?(r[m.wage]||''):'').replace(/[^0-9.]/g,''));
-    out.push({
+    /* Some exports put every role a person holds in one cell ("Cook, Dish"); others give a
+       row per role. Treat both the same: one entry per role. */
+    var _roles=String(m.role!=null?(r[m.role]||''):'').split(/[,;]/).map(function(x){return x.trim();}).filter(Boolean); if(!_roles.length) _roles=[''];
+    _roles.forEach(function(_ro){ out.push({
       name:nm,
-      station:(m.role!=null?(r[m.role]||''):'').trim(),
-      rank:_impRank(m.utype!=null?r[m.utype]:'', m.dept!=null?r[m.dept]:'', m.role!=null?r[m.role]:''),
+      station:_ro,
+      rank:_impRank(m.utype!=null?r[m.utype]:'', m.dept!=null?r[m.dept]:'', _ro),
       wage:isFinite(wage)&&wage>0?wage:null,
       hire:(m.hire!=null?(r[m.hire]||''):'').trim()
-    });
+    }); });
   }
   /* One row per person PER ROLE, not per person. A real 7shifts export had 114 active
      rows that were only 16 people -- one of them held 16 roles. Listing someone 16 times

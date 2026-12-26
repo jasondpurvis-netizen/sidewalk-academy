@@ -2148,28 +2148,65 @@ async function renderLearned(wsIso){
    Every scheduling app can export shifts to a spreadsheet file. This reads one (CSV), works
    out which column is which, matches names to the team, and adds the shifts as history.
    History only: nothing dated today or later is touched, so a live week cannot be overwritten. */
-function _impCSV(text){ const out=[]; let row=[],cur='',q=false; text=String(text||'').replace(/^\uFEFF/,''); const sep=(text.split('\n')[0].split('\t').length>text.split('\n')[0].split(',').length)?'\t':(text.split('\n')[0].split(';').length>text.split('\n')[0].split(',').length?';':',');
+function _impCSV(text){ const out=[]; let row=[],cur='',q=false; text=String(text||'').replace(/^\uFEFF/,''); const _h=text.split('\n').slice(0,12); const _mx=c=>Math.max.apply(null,_h.map(l=>l.split(c).length)); const sep=_mx('\t')>_mx(',')?'\t':(_mx(';')>_mx(',')?';':',');
   for(let i=0;i<text.length;i++){ const c=text[i]; if(q){ if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else q=false; } else cur+=c; } else if(c==='"') q=true; else if(c===sep){ row.push(cur); cur=''; } else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cur); cur=''; if(row.some(x=>x.trim()!=='')) out.push(row); row=[]; } else cur+=c; }
   row.push(cur); if(row.some(x=>x.trim()!=='')) out.push(row); return out; }
 function _impDate(s){ s=String(s||'').trim(); let m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'); m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s); if(m){ const y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'); } const d=new Date(s); return isNaN(d)?null:isoDate(d); }
 function _impTime(s){ s=String(s||'').trim().toLowerCase(); const dt=/\d{4}-\d{1,2}-\d{1,2}[t ](\d{1,2}:\d{2})/.exec(s)||/\d{1,2}\/\d{1,2}\/\d{2,4},?\s+(\d{1,2}(?::\d{2})?(?::\d{2})?\s*[ap]?\.?m?\.?)$/.exec(s); if(dt) s=dt[1].trim(); const m=/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/.exec(s); if(!m) return null; let h=+m[1]; const mi=+(m[2]||0); if(m[3]==='p'&&h<12) h+=12; if(m[3]==='a'&&h===12) h=0; if(h>23||mi>59) return null; return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0'); }
 function _impNorm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); }
-/* text -> {rows:[{name,date,start,end,role}], bad, need} ; need = the columns it could not find */
+/* A time range written in one cell: "6:00am - 2:00pm", "6a-2p", "9-5". -> {start,end,rest} */
+function _impRangeOf(s){ const m=/(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m?\.?)?)\s*(?:-|\u2013|\u2014|\bto\b)\s*(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m?\.?)?)/i.exec(String(s||'')); if(!m) return null;
+  let a=_impTime(m[1]), b=_impTime(m[2]); if(!a||!b) return null; const am=/[ap]/i.test(m[1]), bm=/[ap]/i.test(m[2]); let ah=+a.slice(0,2), bh=+b.slice(0,2);
+  if(!am&&bm&&bh>=12){ const b12=bh===12?12:bh-12; if(ah<b12&&ah!==12&&ah<12) ah+=12; }      /* "1-9pm" is 1pm; "9-5pm" stays 9am */
+  if(!am&&!bm&&bh<=ah&&bh<12) bh+=12;                                                      /* "9-5" */
+  a=String(ah).padStart(2,'0')+a.slice(2); b=String(bh).padStart(2,'0')+b.slice(2);
+  const left=String(s).replace(m[0],' '); return {start:a,end:b,left:left,rest:left.replace(/\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m?\.?)?\s*(?:-|\u2013|\u2014)\s*\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m?\.?)?/gi,' ').replace(/[\s,;:|()\-\u2013]+/g,' ').trim()}; }
+/* A column heading that is a day: "Mon 12/1", "12/01/2026", "Monday, Dec 1", "2026-12-01". No year -> the most recent one. */
+function _impHeadDate(s){ s=String(s||'').trim(); if(!s) return null; const p=n=>String(n).padStart(2,'0'); const now=new Date(); let y=null,mo=null,d=null;
+  let m=/(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if(m){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+  else if((m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s))){ mo=+m[1]; d=+m[2]; y=+(m[3].length===2?'20'+m[3]:m[3]); }
+  else if((m=/(?:^|\D)(\d{1,2})\/(\d{1,2})(?:\D|$)/.exec(s))){ mo=+m[1]; d=+m[2]; }
+  else if((m=/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:\D+(\d{4}))?/i.exec(s))){ mo=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].toLowerCase())+1; d=+m[2]; if(m[3]) y=+m[3]; }
+  else return null;
+  if(!(mo>=1&&mo<=12&&d>=1&&d<=31)) return null;
+  if(y==null){ y=now.getFullYear(); if(new Date(y,mo-1,d).getTime()>now.getTime()+21*864e5) y--; }
+  return y+'-'+p(mo)+'-'+p(d); }
+/* text -> {rows:[{name,date,start,end,role}], bad, need} ; need = the columns it could not find.
+   Reads three layouts, because that is what scheduling tools and registers actually export:
+   one row per shift; one row per shift with both times in one cell; and the printed week
+   grid (a row per person, a column per day). Title lines above the headings are skipped,
+   and a shift that ends after midnight is kept. */
 function parseScheduleFile(text){
-  const g=_impCSV(text); if(g.length<2) return {rows:[],bad:0,need:['a header row and at least one shift']};
+  const all=_impCSV(text); if(all.length<2) return {rows:[],bad:0,need:['a header row and at least one shift']};
+  const NAMEK=['employee name','employee','team member','name','staff','user','first name','first','firstname'];
+  let hi=0; for(let i=0;i<Math.min(all.length-1,25);i++){ const n=all[i].map(_impNorm); if(n.filter(x=>x).length>=3 && n.some(h=>NAMEK.some(k=>h===k||h.indexOf(k)>=0))){ hi=i; break; } }
+  const g=all.slice(hi); if(g.length<2) return {rows:[],bad:0,need:['a header row and at least one shift']};
   const hd=g[0].map(_impNorm); const find=(...keys)=>{ for(const k of keys){ const i=hd.indexOf(k); if(i>=0) return i; } for(const k of keys){ const i=hd.findIndex(h=>h.indexOf(k)>=0); if(i>=0) return i; } return -1; };
   const cFirst=find('first name','first','firstname'), cLast=find('last name','last','lastname');
   let cName=find('employee name','employee','team member','name','staff','user'); if(cName===cFirst||cName===cLast) cName=-1;
-  const cStart=find('start time','shift start','in date','clock in','time in','start','in','from'); const cEnd=find('end time','shift end','out date','clock out','time out','end','out','to');
+  let cStart=find('start time','shift start','in date','clock in','time in','start','in','from'), cEnd=find('end time','shift end','out date','clock out','time out','end','out','to');
   let cDate=find('shift date','date','business date','in date','day'); const cRole=find('role','position','job','station','department');
-  const need=[]; if(cName<0&&(cFirst<0||cLast<0)) need.push('the person\'s name'); if(cStart<0) need.push('start time'); if(cEnd<0) need.push('end time');
-  if(cDate<0&&cStart>=0&&!_impDate(g[1][cStart])) need.push('date'); if(need.length) return {rows:[],bad:0,need,headers:g[0]};
+  const nameOf=r=>{ let name=cName>=0?String(r[cName]||'').trim():(String(r[cFirst]||'').trim()+' '+String(r[cLast]||'').trim()).trim(); const cm=/^([^,]+),\s*(.+)$/.exec(name); if(cm) name=cm[2].trim()+' '+cm[1].trim(); return name; };
+  const okSpan=(a,b)=>{ if(a===b) return false; if(b>a) return true; const h=(+b.slice(0,2)+24+(+b.slice(3))/60)-(+a.slice(0,2)+(+a.slice(3))/60); return h<=16; };   /* past midnight is a real shift; 20 hours is a typo */
+  const noName=cName<0&&(cFirst<0||cLast<0);
+  /* the week grid: two or more headings that are days */
+  const dayCols=[]; g[0].forEach((h,i)=>{ if(i===cName||i===cFirst||i===cLast||i===cRole) return; const d=_impHeadDate(h); if(d) dayCols.push([i,d]); });
+  if(!noName && (cStart<0||cEnd<0) && dayCols.length>=2){ const rows=[]; let bad=0;
+    for(let i=1;i<g.length;i++){ const r=g[i]; const name=nameOf(r); if(!name) continue; const role0=cRole>=0?String(r[cRole]||'').trim():'';
+      dayCols.forEach(([ci,date])=>{ let cell=String(r[ci]||'').trim(); if(!cell) return; let got=0;
+        for(let k=0;k<4;k++){ const x=_impRangeOf(cell); if(!x) break; if(okSpan(x.start,x.end)){ rows.push({name,date,start:x.start,end:x.end,role:(x.rest&&x.rest.length<=40?x.rest:'')||role0}); got++; } cell=/\d/.test(x.left)?x.left:''; if(!cell) break; }
+        if(!got && /\d\s*[:ap]|\d-\d/i.test(String(r[ci]||''))) bad++; }); }
+    return {rows,bad,need:[],layout:'grid'}; }
+  /* both times in one cell: find the column whose cells read as a range */
+  let cRange=-1; if(cStart<0||cEnd<0){ for(let c=0;c<g[0].length&&cRange<0;c++){ if(c===cName||c===cFirst||c===cLast||c===cDate) continue; let hit=0,seen=0; for(let i=1;i<Math.min(g.length,12);i++){ const v=String(g[i][c]||'').trim(); if(!v) continue; seen++; if(_impRangeOf(v)) hit++; } if(seen&&hit>=Math.ceil(seen*0.6)) cRange=c; } }
+  const need=[]; if(noName) need.push('the person\'s name'); if(cRange<0){ if(cStart<0) need.push('start time'); if(cEnd<0) need.push('end time'); }
+  if(cDate<0&&(cRange>=0||(cStart>=0&&!_impDate(g[1][cStart])))) need.push('date'); if(need.length) return {rows:[],bad:0,need,headers:g[0]};
   const rows=[]; let bad=0;
-  for(let i=1;i<g.length;i++){ const r=g[i]; let name=cName>=0?String(r[cName]||'').trim():(String(r[cFirst]||'').trim()+' '+String(r[cLast]||'').trim()).trim();
-    const cm=/^([^,]+),\s*(.+)$/.exec(name); if(cm) name=cm[2].trim()+' '+cm[1].trim();          /* "Last, First" */
-    const date=_impDate(cDate>=0?r[cDate]:r[cStart]); const start=_impTime(r[cStart]), end=_impTime(r[cEnd]);
-    if(!name||!date||!start||!end||end<=start){ bad++; continue; }
-    rows.push({name,date,start,end,role:cRole>=0?String(r[cRole]||'').trim():''}); }
+  for(let i=1;i<g.length;i++){ const r=g[i]; const name=nameOf(r); let date,start,end,role=cRole>=0?String(r[cRole]||'').trim():'';
+    if(cRange>=0){ const x=_impRangeOf(r[cRange]); date=_impDate(r[cDate]); start=x&&x.start; end=x&&x.end; }
+    else { date=_impDate(cDate>=0?r[cDate]:r[cStart]); start=_impTime(r[cStart]); end=_impTime(r[cEnd]); }
+    if(!name||!date||!start||!end||!okSpan(start,end)){ bad++; continue; }
+    rows.push({name,date,start,end,role}); }
   return {rows,bad,need:[]};
 }
 /* rows + a name map -> inserted. Skips today and later, and anything already there. */
@@ -2218,7 +2255,7 @@ window._impRun=async function(btn){
    A day somebody clocked in this app is never overwritten by a file. */
 async function importWorkedRows(rows,nameMap){
   const today=isoDate(new Date()); const use=rows.filter(r=>r.date<=today); if(!use.length) return {days:0,kept:0};
-  const by={}; use.forEach(r=>{ const n=(nameMap&&nameMap[r.name])||r.name; const k=n+'|'+r.date; (by[k]=by[k]||{n,d:r.date,s:[]}).s.push({in:new Date(r.date+'T'+r.start+':00').toISOString(),out:new Date(r.date+'T'+r.end+':00').toISOString()}); });
+  const by={}; use.forEach(r=>{ const n=(nameMap&&nameMap[r.name])||r.name; const k=n+'|'+r.date; const _o=new Date(r.date+'T'+r.end+':00'); if(r.end<=r.start) _o.setDate(_o.getDate()+1); (by[k]=by[k]||{n,d:r.date,s:[]}).s.push({in:new Date(r.date+'T'+r.start+':00').toISOString(),out:_o.toISOString()}); });
   const lo=use.reduce((m,r)=>r.date<m?r.date:m,use[0].date), hi=use.reduce((m,r)=>r.date>m?r.date:m,use[0].date);
   let have=[]; for(let p=0;p<20;p++){ const r=await sb.from('day_items').select('id,title,on_date,detail').eq('kind','punch').gte('on_date',lo).lte('on_date',hi).order('id').range(p*1000,p*1000+999); if(r.error) throw r.error; have=have.concat(r.data||[]); if(!r.data||r.data.length<1000) break; }
   const ex={}; have.forEach(x=>{ let d={}; try{ d=JSON.parse(x.detail||'{}'); }catch(e){} ex[x.title+'|'+x.on_date]={id:x.id,file:d.src==='file',detail:x.detail}; });
