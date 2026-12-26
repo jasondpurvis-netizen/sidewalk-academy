@@ -16,7 +16,7 @@ async function vSchedule(v){
   if(!canSee('schedule')){ go('today'); return; }
   const isAdmin=state.profile&&state.profile.role==='admin';
   let stab=state.ctx.stab||'schedule';   // reassigned below when an old availability/timeoff link arrives
-  setTitle('Operations','Scheduling, team & the daily log — one place');
+  setTitle('Operations', myRank()>=3?'Scheduling, team & the daily log — one place':'Your shifts, your availability and time off');
   const _w=document.querySelector('.wrap'); if(_w) _w.style.maxWidth='1180px';
   /* Reports is not in the tab bar. Every figure on it -- hours, labour cost, labour
      percentage -- is already on the Schedule tab, and last year already sits under each
