@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-27-2';
+const BUILD = '2026-12-27-3';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -1331,8 +1331,8 @@ async function vCostSmart(v){
 // Tested against a full year of real days before it went in. The method:
 //   1. LEVEL: the average of the last six of that weekday (a freak day is dropped).
 //   2. SEASON: half of the answer also follows how this week moved last year against the weeks before it.
-//   3. HOLIDAYS: a named holiday uses what that same holiday did last year against a normal day then
-//      (closed last year = closed this year).
+//   3. HOLIDAYS: a named holiday averages two reads of that same holiday last year: its lift over a normal
+//      day then, and what it actually sold scaled to this year's level (closed last year = closed this year).
 // Hours of the day come from the recent same-weekday shape, or last year's holiday shape on a holiday.
 async function _fcLoadRec(){
   if(window._hourlyRec) return window._hourlyRec;
@@ -1370,7 +1370,11 @@ function _fcDay(rec, dMs, cutMs){
   for(const name in hs){ if(hs[name]!==dMs) continue; const ly=_fcHolidays(y-1)[name]; if(rec[K(ly)]===undefined && !(v(ly-W)>0)) break; // no record of last year at all
     const bl=med(recentKeys(ly,ly,6).map(k=>rec[k].tot)); if(!(bl>0)) break;
     const r=v(ly)/bl; holiday=name;
-    if(r<0.15){ total=0; how='closed'; } else { total=r6*Math.min(2,r); how='holiday'; if(v(ly)>0) shapeKeys=[K(ly)]; }
+    if(r<0.15){ total=0; how='closed'; }
+    else { // two reads of the holiday, averaged: its lift over a normal day last year, and what it actually sold last year at this year's level
+      let lv=0, lv0=0; for(let t=cutMs-27*864e5; t<=cutMs; t+=864e5){ lv+=v(t); lv0+=v(t-52*W); }
+      const lvl=(lv>0&&lv0>0)?Math.max(0.7,Math.min(1.4,lv/lv0)):1;
+      total=(r6*Math.min(2,r) + v(ly)*lvl)/2; how='holiday'; if(v(ly)>0) shapeKeys=[K(ly)]; }
     break; }
   return {total, how, holiday, usedLY, season, r6, shapeKeys};
 }
