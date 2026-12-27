@@ -2,7 +2,7 @@
 /* A stamp so any device can say which version it is actually running. Three times now a
    phone and a laptop on the same address have disagreed about what the app looks like,
    and there was no way to tell them apart except by describing the screen. */
-const BUILD = '2026-12-26-18';
+const BUILD = '2026-12-27-2';
 window.BUILD = BUILD;
 const SUPABASE_URL = "https://wjqcnxnwjqmuzrandgea.supabase.co";
 const SUPABASE_KEY = "sb_publishable_DQZclfAnv_MYQJLGcOdzdw_g4vMCiSC";
@@ -1328,65 +1328,102 @@ async function vCostSmart(v){
 // Turn the Cost-Smart per-hour target into a coverage matrix the scheduler understands.
 // Matrix blocks carry an n[] array indexed Mon=0..Sun=6; our aggregates are keyed by JS weekday (Sun=0..Sat=6), so map i -> (i+1)%7.
 // Forecast expected hourly sales/txns for a specific upcoming week.
-// Blend: last-year same-week SHAPE x this-year-vs-last-year LEVEL x last-week DIRECTION. Falls back to recent same-weekday average when last-year data is thin; drops freak days.
-window.csForecast=async function(weekStartISO){
-  let rec=window._hourlyRec;
-  if(!rec){ const r=await sb.from('day_items').select('on_date,detail').eq('kind','hourly'); rec={}; (r.data||[]).forEach(x=>{ let d; try{ d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{}); }catch(e){ return; } const bh=d.byHour||{}; let tot=+d.total||0; if(!tot){ for(const k in bh) tot+=(+bh[k]||0); } rec[x.on_date]={bh, bt:d.byHourTxns||{}, tot}; }); window._hourlyRec=rec; }
-  const dates=Object.keys(rec); if(!dates.length) return null;
-  const MS=864e5; const D=iso=>new Date(iso+'T12:00:00');
-  const sumTot=(aMs,bMs)=>{ let s=0; for(const k in rec){ const t=D(k).getTime(); if(t>=aMs&&t<=bMs) s+=rec[k].tot; } return s; };
-  const ws=D(weekStartISO).getTime();
-  const recEnd=ws-1*MS, recStart=ws-28*MS;
-  const recentLevel=sumTot(recStart,recEnd);
-  const lyLevel=sumTot(recStart-364*MS, recEnd-364*MS);
-  let yoy=(lyLevel>0&&recentLevel>0)?recentLevel/lyLevel:1; yoy=Math.max(0.6,Math.min(1.4,yoy));
-  const haveLY=lyLevel>0;
-  const lw=sumTot(ws-7*MS, recEnd); const p3=sumTot(ws-28*MS, ws-8*MS)/3;
-  let nudge=(p3>0&&lw>0)?lw/p3:1; nudge=Math.max(0.92,Math.min(1.08,nudge));
-  const trimAvg=(dlist)=>{ if(!dlist.length) return null; const tots=dlist.map(k=>rec[k].tot).filter(x=>x>0).sort((a,b)=>a-b); const med=tots.length?tots[Math.floor(tots.length/2)]:0; const keep=dlist.filter(k=> med<=0?true:(rec[k].tot>=med*0.45&&rec[k].tot<=med*1.9)); const use=keep.length?keep:dlist; const s={},t={}; for(let H=0;H<24;H++){ let ss=0,tt=0; use.forEach(k=>{ ss+=(+rec[k].bh[H]||0); tt+=(+rec[k].bt[H]||0); }); s[H]=ss/use.length; t[H]=tt/use.length; } return {s,t,n:use.length}; };
-  const perJsw={};
+// Tested against a full year of real days before it went in. The method:
+//   1. LEVEL: the average of the last six of that weekday (a freak day is dropped).
+//   2. SEASON: half of the answer also follows how this week moved last year against the weeks before it.
+//   3. HOLIDAYS: a named holiday uses what that same holiday did last year against a normal day then
+//      (closed last year = closed this year).
+// Hours of the day come from the recent same-weekday shape, or last year's holiday shape on a holiday.
+async function _fcLoadRec(){
+  if(window._hourlyRec) return window._hourlyRec;
+  const rec={}; let from=0;
+  while(true){ const r=await sb.from('day_items').select('on_date,detail').eq('kind','hourly').order('on_date').range(from,from+999); const rows=r.data||[];
+    rows.forEach(x=>{ let d; try{ d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{}); }catch(e){ return; } const bh=d.byHour||{}; let tot=+d.total||0; if(!tot){ for(const k in bh) tot+=(+bh[k]||0); } rec[x.on_date]={bh, bt:d.byHourTxns||{}, tot}; });
+    if(rows.length<1000) break; from+=1000; }
+  window._hourlyRec=rec; return rec;
+}
+function _fcHolidays(y){
+  const N=(mo,da)=>new Date(y,mo,da,12).getTime(); const DAY=864e5;
+  const nth=(mo,dow,n)=>{ const d=new Date(y,mo,1,12); const off=(dow-d.getDay()+7)%7; return N(mo,1+off+7*(n-1)); };
+  const last=(mo,dow)=>{ const d=new Date(y,mo+1,0,12); const off=(d.getDay()-dow+7)%7; return N(mo,d.getDate()-off); };
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+  const easter=N(Math.floor((h+l-7*m+114)/31)-1,((h+l-7*m+114)%31)+1);
+  const tg=nth(10,4,4);
+  return {"New Year's Day":N(0,1),"Easter":easter,"Mother's Day":nth(4,0,2),"Memorial Day":last(4,1),"Father's Day":nth(5,0,3),"July 4th":N(6,4),"Labor Day":nth(8,1,1),"the day before Thanksgiving":new Date(new Date(tg).getFullYear(),10,new Date(tg).getDate()-1,12).getTime(),"Thanksgiving":tg,"the day after Thanksgiving":new Date(new Date(tg).getFullYear(),10,new Date(tg).getDate()+1,12).getTime(),"Christmas Eve":N(11,24),"Christmas Day":N(11,25),"the day after Christmas":N(11,26),"New Year's Eve":N(11,31)};
+}
+// One day's forecast total, using only sales on or before cutMs. Returns null when there is nothing to go on.
+function _fcDay(rec, dMs, cutMs){
+  const W=7*864e5; const K=ms=>isoDate(new Date(ms)); const v=ms=>{ const r=rec[K(ms)]; return r?r.tot:0; };
+  const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+  const med=a=>{ if(!a.length) return 0; const s=a.slice().sort((x,y)=>x-y); const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+  const trimKeys=keys=>{ const m=med(keys.map(k=>rec[k].tot)); const kp=keys.filter(k=>rec[k].tot>=m*0.45&&rec[k].tot<=m*1.9); return kp.length?kp:keys; };
+  // the last n open days of this weekday, on or before the cutoff
+  const recentKeys=(fromMs,limitMs,n)=>{ const out=[]; let t=fromMs-W, g=0; while(out.length<n && g<n+6){ if(t<=limitMs && v(t)>0) out.push(K(t)); t-=W; g++; } return out; };
+  const rk=trimKeys(recentKeys(dMs,cutMs,6)); if(!rk.length) return null;
+  const r6=mean(rk.map(k=>rec[k].tot));
+  const c=dMs-52*W; // same weekday a year ago
+  let season=1, usedLY=false;
+  { const lyT=[c-W,c,c+W].map(v).filter(x=>x>0); const lag=Math.max(1,Math.round((dMs-cutMs)/W+0.49)); const lyB=[]; for(let i=0;i<6;i++){ const x=v(c-W*(lag+i)); if(x>0) lyB.push(x); }
+    if(lyT.length>=2 && lyB.length>=3){ const m=med(lyB); const kb=lyB.filter(x=>x>=m*0.45&&x<=m*1.9); season=Math.max(0.8,Math.min(1.25,mean(lyT)/mean(kb.length?kb:lyB))); usedLY=true; } }
+  let total=r6*(1+season)/2, how='recent', holiday=null, shapeKeys=rk;
+  const y=new Date(dMs).getFullYear(); const hs=_fcHolidays(y);
+  for(const name in hs){ if(hs[name]!==dMs) continue; const ly=_fcHolidays(y-1)[name]; if(rec[K(ly)]===undefined && !(v(ly-W)>0)) break; // no record of last year at all
+    const bl=med(recentKeys(ly,ly,6).map(k=>rec[k].tot)); if(!(bl>0)) break;
+    const r=v(ly)/bl; holiday=name;
+    if(r<0.15){ total=0; how='closed'; } else { total=r6*Math.min(2,r); how='holiday'; if(v(ly)>0) shapeKeys=[K(ly)]; }
+    break; }
+  return {total, how, holiday, usedLY, season, r6, shapeKeys};
+}
+window.csForecast=async function(weekStartISO, cutISO){
+  const rec=await _fcLoadRec();
+  const dates=Object.keys(rec).filter(k=>rec[k].tot>0).sort(); if(!dates.length) return null;
+  const DAY=864e5; const D=iso=>new Date(iso+'T12:00:00').getTime();
+  const ws=D(weekStartISO); const lastData=D(dates[dates.length-1]);
+  const cut=cutISO?D(cutISO):Math.min(ws-DAY,lastData);
+  const sumTot=(aMs,bMs)=>{ let s=0; for(const k in rec){ const t=D(k); if(t>=aMs&&t<=bMs) s+=rec[k].tot; } return s; };
+  const recentLevel=sumTot(cut-27*DAY,cut), lyLevel=sumTot(cut-27*DAY-364*DAY,cut-364*DAY);
+  const yoy=(lyLevel>0&&recentLevel>0)?recentLevel/lyLevel:1;
+  const perJsw={}; let haveLY=false; const holidays=[];
   for(let i=0;i<7;i++){
-    const dtMs=ws+i*MS; const jsw=new Date(dtMs).getDay(); const cLY=dtMs-364*MS;
-    const shapeDates=dates.filter(k=>{ const kd=D(k); return kd.getDay()===jsw && Math.abs(kd.getTime()-cLY)<=10*MS; });
-    const rc=dates.filter(k=>D(k).getDay()===jsw && D(k).getTime()<ws).sort().slice(-10); const recentBase=trimAvg(rc);
-    let base=trimAvg(shapeDates), usedLY=true;
-    // a thin last-year sample (often the store's earliest, sparsest data) is unreliable, so fall back to the recent same-weekday average
-    if(!base || base.n<2){ if(recentBase){ base=recentBase; usedLY=false; } }
-    if(!base){ perJsw[jsw]=null; continue; }
-    const scale=usedLY?(yoy*nudge):nudge;
-    const s={},t={}; for(let H=0;H<24;H++){ s[H]=base.s[H]*scale; t[H]=base.t[H]*scale; }
-    // plausibility guard: keep any day within 0.5x to 2x of the recent same-weekday norm, so one freak day cannot throw it
-    if(recentBase){ let rt=0,ft=0; for(let H=0;H<24;H++){ rt+=recentBase.s[H]||0; ft+=s[H]||0; } if(rt>0&&ft>0){ const lo=rt*0.5, hi=rt*2; let k=1; if(ft<lo)k=lo/ft; else if(ft>hi)k=hi/ft; if(k!==1){ for(let H=0;H<24;H++){ s[H]*=k; t[H]*=k; } } } }
-    perJsw[jsw]={s,t,usedLY,shapeN:base.n};
+    const dt=new Date(ws); dt.setDate(dt.getDate()+i); dt.setHours(12,0,0,0); const dMs=dt.getTime(); const jsw=dt.getDay();
+    const f=_fcDay(rec,dMs,cut); if(!f){ perJsw[jsw]=null; continue; }
+    if(f.usedLY) haveLY=true; if(f.holiday) holidays.push({name:f.holiday,how:f.how,iso:isoDate(dt)});
+    // hours of the day: the average shape of the days we leaned on, scaled to the day's total
+    const s={},t={}; let st=0,tt=0; const sh={},th={};
+    f.shapeKeys.forEach(k=>{ for(let H=0;H<24;H++){ sh[H]=(sh[H]||0)+(+rec[k].bh[H]||0); th[H]=(th[H]||0)+(+rec[k].bt[H]||0); } });
+    for(let H=0;H<24;H++){ st+=sh[H]||0; tt+=th[H]||0; }
+    const tPerDollar=st>0?tt/st:0;
+    for(let H=0;H<24;H++){ s[H]=st>0?(sh[H]/st)*f.total:0; t[H]=s[H]*tPerDollar; }
+    perJsw[jsw]={s,t,usedLY:f.usedLY,shapeN:f.shapeKeys.length,total:f.total,how:f.how,holiday:f.holiday,season:f.season};
   }
-  return {perJsw, basis:{yoy,nudge,haveLY,recentLevel,lyLevel,weekStart:weekStartISO}};
+  return {perJsw, basis:{v:2,yoy,nudge:1,haveLY,recentLevel,lyLevel,weekStart:weekStartISO,through:isoDate(new Date(cut)),holidays}};
 };
-// Rolling forecast accuracy: how close the saved daily forecast has been to actual sales over the last ~9 weeks.
-// Reuses the SAME data the Log grades on (day_sales = forecast, day_items 'actual' = actual) so the numbers agree.
+// How close the forecast has actually been: re-run it for each of the last 8 full weeks using only the
+// sales known a week before that week started (when the schedule would have been written), against what really sold.
 window.fcAccuracy=async function(){
   if(window._fcAcc && (Date.now()-window._fcAcc.at<300000)) return window._fcAcc.val;
   let val=null;
   try{
-    const today=new Date(); const end=isoDate(today);
-    const s=new Date(today); s.setDate(s.getDate()-63); const start=isoDate(s);
-    const [rf,ra]=await Promise.all([
-      sb.from('day_sales').select('on_date,sales').gte('on_date',start).lte('on_date',end),
-      sb.from('day_items').select('on_date,detail').eq('kind','hourly').gte('on_date',start).lte('on_date',end)
-    ]);
-    const F={}; (rf.data||[]).forEach(d=>{ const v=Number(d.sales)||0; if(v>0) F[d.on_date]=v; });
-    // actual = the real POS sales that day (sum of the hourly feed)
-    const A={}; (ra.data||[]).forEach(x=>{ try{ const d=typeof x.detail==='string'?JSON.parse(x.detail||'{}'):(x.detail||{}); let tot=+d.total||0; if(!tot){ const bh=d.byHour||{}; for(const k in bh) tot+=(+bh[k]||0); } if(tot>0) A[x.on_date]=tot; }catch(e){} });
-    const errs=[]; let within=0;
-    Object.keys(A).forEach(iso=>{ if(F[iso]){ const e=Math.abs(A[iso]-F[iso])/F[iso]; errs.push(e); if(e<=0.10) within++; } });
-    if(errs.length>=3){ const mape=errs.reduce((a,b)=>a+b,0)/errs.length; val={mape:Math.round(mape*100), n:errs.length, within:Math.round(within/errs.length*100)}; }
+    const rec=await _fcLoadRec(); const DAY=864e5;
+    const dates=Object.keys(rec).filter(k=>rec[k].tot>0).sort();
+    if(dates.length>=60){
+      const lastMs=new Date(dates[dates.length-1]+'T12:00:00').getTime();
+      let ws=weekStart(new Date(lastMs)); ws.setHours(12,0,0,0); let wsMs=ws.getTime(); if(wsMs+6*DAY>lastMs) wsMs-=7*DAY;
+      let dE=0,dA=0,n=0,within=0,wE=0,wA=0,weeks=0;
+      for(let w=0;w<8;w++){ const s=wsMs-w*7*DAY; const cut=s-8*DAY; let f=0,a=0,ok=0;
+        for(let i=0;i<7;i++){ const dt=new Date(s); dt.setDate(dt.getDate()+i); dt.setHours(12,0,0,0); const k=isoDate(dt); const act=rec[k]?rec[k].tot:0; const fc=_fcDay(rec,dt.getTime(),cut); if(!fc) continue; if(!(act>0)&&fc.total>0&&!rec[k]) continue;
+          dE+=Math.abs(fc.total-act); dA+=act; f+=fc.total; a+=act; ok++; if(act>0){ n++; if(Math.abs(fc.total-act)/act<=0.10) within++; } }
+        if(ok>=5&&a>0){ wE+=Math.abs(f-a); wA+=a; weeks++; } }
+      if(n>=14&&dA>0&&wA>0) val={mape:Math.round(dE/dA*100), n, within:Math.round(within/n*100), wk:Math.round(wE/wA*100), weeks};
+    }
   }catch(e){}
   window._fcAcc={at:Date.now(), val}; return val;
 };
 // Info-dot popover: teaches the method in a few words and sets the goal (close enough for an ~80% first draft, not perfect).
 window.fcGoalInfo=async function(){
   let acc=null; try{ acc=await fcAccuracy(); }catch(e){}
-  const accLine = acc ? `<div style="margin-top:12px;padding:10px 12px;background:var(--brand-soft);border-radius:8px;font-size:12.5px;color:var(--ink)">Lately your forecast has landed within about <b>${acc.mape}%</b> of actual (last ${acc.n} days with sales)${acc.within>=50?`, inside 10% on <b>${acc.within}%</b> of them`:''}.</div>` : '';
-  const html=`<div style="font-size:14px;line-height:1.65;color:var(--ink)"><div style="font-weight:800;font-size:15.5px;margin-bottom:8px">How the forecast works</div>We blend three things: last year's pattern for this same week, how you are running this year versus last (your last 4 weeks), and last week's trend.<div style="margin-top:10px">It will not nail every day. Big surprises happen, like a sudden 40% day, and that is fine. The goal is to get close, close enough that your first draft schedule is about <b>80%</b> right and you adjust from there.</div><div style="margin-top:10px">Type your own number on any day to override. Yours always wins.</div>${accLine}</div>`;
+  const accLine = acc ? `<div style="margin-top:12px;padding:10px 12px;background:var(--brand-soft);border-radius:8px;font-size:12.5px;color:var(--ink)">Track record: over your last ${acc.weeks} weeks this forecast, made a week ahead, was off by about <b>${acc.wk}%</b> for the week and <b>${acc.mape}%</b> on a typical day.</div>` : '';
+  const html=`<div style="font-size:14px;line-height:1.65;color:var(--ink)"><div style="font-weight:800;font-size:15.5px;margin-bottom:8px">How the forecast works</div>Each day starts from your last six of that weekday. Then it leans on how this same week moved last year, and on what a holiday did last year.<div style="margin-top:10px">It will not nail every day. Big surprises happen, like a sudden 40% day, and that is fine. The goal is to get close, close enough that your first draft schedule is about <b>80%</b> right and you adjust from there.</div><div style="margin-top:10px">Type your own number on any day to override. Yours always wins.</div>${accLine}</div>`;
   const wrap=document.createElement('div'); wrap.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
   wrap.onclick=function(e){ if(e.target===wrap) wrap.remove(); };
   const box=document.createElement('div'); box.className='card'; box.style.cssText='max-width:420px;width:100%;padding:20px 22px';
@@ -1447,7 +1484,7 @@ window.csRenderPreview=function(){
   const saveCost=(p.cur.cost||0)-(p.prop.cost||0); const savePts=(p.cur.pct!=null&&p.prop.pct!=null)?(p.cur.pct-p.prop.pct):null;
   const clk=t=>{ if(!t)return''; let hh=+String(t).slice(0,2); const mm=String(t).slice(3,5); const ap=hh<12?'a':'p'; let h12=hh%12; if(h12===0)h12=12; return h12+(mm==='00'?'':':'+mm)+ap; };
   let h=`<div style="background:linear-gradient(135deg,var(--tealmid),var(--tealdark));color:#fff;border-radius:12px;padding:18px 20px;margin-bottom:16px"><div style="font-size:12.5px;font-weight:640;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:6px">Cost-Smart proposal</div><div style="font-size:26px;font-weight:800">Week of ${wkLab}</div><div style="font-size:14px;opacity:.9;margin-top:4px">Nothing has changed yet. Look it over, then apply it or throw it away.</div></div>`;
-  const fb=window._csFcBasis; if(fb){ const yoyPct=Math.round((fb.yoy-1)*100); const ndgPct=Math.round((fb.nudge-1)*100); const parts=[fb.haveLY?"last year's shape for this week":'your recent same-day history']; if(fb.haveLY) parts.push('scaled to this year ('+(yoyPct>=0?'+':'')+yoyPct+'% vs last year)'); parts.push(Math.abs(ndgPct)<1?'last week held steady':('nudged '+(ndgPct>0?'up':'down')+' '+Math.abs(ndgPct)+'% for last week')); h+='<div class="card" style="padding:12px 15px;margin-bottom:14px;border-left:4px solid var(--tealmid)"><div style="font-size:15.5px;font-weight:600;letter-spacing:-.012em;text-transform:none;color:var(--ink);margin-bottom:5px">Built to your forecast</div><div style="font-size:14px;color:var(--ink);line-height:1.55">'+parts.join(' &middot; ')+'.</div></div>'; }
+  const fb=window._csFcBasis; if(fb){ const yoyPct=Math.round((fb.yoy-1)*100); const ndgPct=Math.round((fb.nudge-1)*100); const parts=['your last six of each weekday']; if(fb.haveLY) parts.push('how this week moved last year'); if(fb.holidays&&fb.holidays.length) parts.push('last year\'s '+fb.holidays.map(function(x){return x.name;}).join(', ')); h+='<div class="card" style="padding:12px 15px;margin-bottom:14px;border-left:4px solid var(--tealmid)"><div style="font-size:15.5px;font-weight:600;letter-spacing:-.012em;text-transform:none;color:var(--ink);margin-bottom:5px">Built to your forecast</div><div style="font-size:14px;color:var(--ink);line-height:1.55">'+parts.join(' &middot; ')+'.</div></div>'; }
   const col=(lbl,o,accent)=>`<div style="flex:1;padding:14px 16px${accent?';background:var(--brand-soft)':''}"><div style="font-size:15.5px;text-transform:none;letter-spacing:-.012em;font-weight:600;color:${accent?'var(--brand)':'var(--faint)'};margin-bottom:8px">${lbl}</div><div style="font-size:26px;font-weight:800;color:var(--ink)">${o.hrs?o.hrs.toFixed(1):'0'}h</div><div style="font-size:14px;color:var(--muted);margin-top:2px">${o.cost?M$(o.cost):'&mdash;'}${o.pct!=null?' &middot; '+o.pct.toFixed(1)+'% of sales':''}</div></div>`;
   h+=`<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><div class="row" style="align-items:stretch;gap:0">${col('Your schedule now',p.cur,false)}<div style="width:1px;background:var(--line)"></div>${col('Cost-Smart proposal',p.prop,true)}</div></div>`;
   const dHrs=(p.cur.hrs||0)-(p.prop.hrs||0);
