@@ -262,27 +262,31 @@ async function schBoard(v){
       if(!s2.start_time||!s2.end_time) return t;
       const p=x=>{const a=String(x).split(':');return (+a[0])+(+a[1]||0)/60;};
       let d=p(s2.end_time)-p(s2.start_time); if(d<0) d+=24; return t+d; },0);
+    /* Meetings I'm on sit in the same list as my shifts, as their own rows. */
+    const myEv=(_evPD?Object.keys(_evPD):[]).filter(k=>k.indexOf(meName+'|')===0).reduce((t,k)=>t.concat(_evPD[k]),[]);
+    const mineAll=mine.concat(myEv.map(e=>({_ev:e,on_date:e.on_date,start_time:e.start_time,end_time:e.end_time})))
+                      .sort((a,b)=>(a.on_date||'').localeCompare(b.on_date||'')||String(a.start_time||'').localeCompare(String(b.start_time||'')));
 
     h+=`<div class="card" style="padding:16px 18px;margin-bottom:14px">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
         <div style="font-weight:700;font-size:17px;letter-spacing:-.02em">Your week</div>
-        <div class="faint" style="font-size:13.5px;margin-left:auto">${mine.length} shift${mine.length===1?'':'s'}${hours?' \u00b7 '+(Math.round(hours*10)/10)+' hours':''}</div>
+        <div class="faint" style="font-size:13.5px;margin-left:auto">${mine.length} shift${mine.length===1?'':'s'}${hours?' \u00b7 '+(Math.round(hours*10)/10)+' hours':''}${myEv.length?' \u00b7 '+myEv.length+' meeting'+(myEv.length===1?'':'s'):''}</div>
       </div></div>`;
 
-    if(!mine.length){
+    if(!mineAll.length){
       h+=`<div class="card nothing"><div class="n-ttl">You are not on this week</div><div class="n-sub">Nothing is scheduled for you between ${esc(fmtDay(days[0]))} and ${esc(fmtDay(days[6]))}.</div></div>`;
     } else {
-      h+=`<div class="card" style="padding:0;overflow:hidden">`+mine.map(s2=>{
+      h+=`<div class="card" style="padding:0;overflow:hidden">`+mineAll.map(s2=>{
         const isToday = s2.on_date===todayIso;
         const d=_d(s2.on_date);
-        return `<div class="lesson-row" style="padding:14px 17px;${isToday?'background:var(--brand-soft)':''}">
+        return `<div class="lesson-row${s2._ev?' myev':''}" ${s2._ev?`onclick="eventDetail('${s2._ev.id}')" `:''}style="padding:14px 17px;${s2._ev?'cursor:pointer;':''}${isToday?'background:var(--brand-soft)':''}">
           <div style="min-width:82px">
             <div style="font-weight:700;font-size:15px;letter-spacing:-.014em">${esc(d.toLocaleDateString(undefined,{weekday:'short'}))}${isToday?' <span style="font-weight:600;color:var(--brand);font-size:12.5px">today</span>':''}</div>
             <div class="faint" style="font-size:12.5px">${esc(d.toLocaleDateString(undefined,{month:'short',day:'numeric'}))}</div>
           </div>
           <div style="flex:1;min-width:0">
             <div style="font-weight:600;font-size:16px;letter-spacing:-.015em;font-variant-numeric:tabular-nums">${s2.start_time?esc(fmtClock(s2.start_time)):''}${s2.end_time?' \u2013 '+esc(fmtClock(s2.end_time)):''}</div>
-            ${s2.role?`<div class="faint" style="font-size:13px">${esc(s2.role)}</div>`:''}
+            ${s2._ev?`<div style="font-size:13px;font-weight:600;color:#2563EB"><i class="ti ti-calendar-event"></i> ${esc(String(s2._ev.title||'Meeting').split(' \u2014 ')[0])}</div>`:(s2.role?`<div class="faint" style="font-size:13px">${esc(s2.role)}</div>`:'')}
           </div></div>`;
       }).join('')+`</div>`;
       h+=`<div style="text-align:center;margin-top:14px"><button class="btn" style="width:auto" onclick="state.ctx.allweek=!state.ctx.allweek;schBoard(document.getElementById('schbody')||document.getElementById('view'))"><i class="ti ti-users"></i> ${state.ctx.allweek?'Hide the rest of the team':'See who else is on'}</button></div>`;
